@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <title>Sunbreak City</title>
+  <meta name="author" content="K2S (https://x.com/k2sbhai)">
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <div id="loading" role="status">Loading Sunbreak City</div>
+  <canvas id="scene" aria-label="Sunbreak City, a 3D open-world driving game"></canvas>
+  <canvas id="hud" aria-hidden="true"></canvas>
+  <nav aria-label="Game menus">
+    <button data-action="KeyP">Pause and controls</button>
+    <button data-action="KeyU">Toggle sound</button>
+    <button data-action="KeyV">Choose vehicle</button>
+    <button data-action="KeyM">City map</button>
+    <button data-action="Talk">Talk to someone nearby</button>
+    <button data-action="KeyG">Toggle first person</button>
+    <button data-action="KeyZ">Draw or holster weapon</button>
+  </nav>
+  <dialog id="panel" aria-labelledby="panelTitle"></dialog>
+  <dialog id="social" aria-labelledby="who">
+    <header>
+      <div class="bio">
+        <h2 id="who"></h2>
+        <span id="job"></span>
+      </div>
+      <div class="switch">
+        <button data-chat="previous" aria-label="Previous person" title="Previous person">
+          <svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>
+        </button>
+        <span id="nearby"></span>
+        <button data-chat="next" aria-label="Next person" title="Next person">
+          <svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg>
+        </button>
+      </div>
+      <button class="close" data-chat="leave" aria-label="Leave conversation" title="Back to game (Esc)">×</button>
+    </header>
+    <div id="messages" role="log" aria-label="Conversation" aria-live="polite"></div>
+    <div id="chatTools">
+      <div id="suggestions" aria-label="Suggested replies"></div>
+      <form id="reply">
+        <input id="say" aria-label="Type a message" type="text" placeholder="Say something…" maxlength="160" autocomplete="off" spellcheck="false">
+        <button aria-label="Send" title="Send (Enter)" type="submit">
+          <svg viewBox="0 0 24 24"><path d="M3 4l18 8-18 8 3-8zM6 12h14"/></svg>
+        </button>
+      </form>
+      <div class="gestures">
+        <button data-chat="dance">
+          <svg viewBox="0 0 24 24"><path d="M9 17V6l11-3v11M9 10l11-3"/><ellipse cx="5.5" cy="17.5" rx="3.5" ry="3"/><ellipse cx="16.5" cy="14.5" rx="3.5" ry="3"/></svg>Dance
+        </button>
+        <button data-chat="walk"><span>Walk together</span></button>
+        <button id="romance" data-chat="flirt">
+          <svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 0 12 7c5-7 14-2 9 5z"/></svg><span>Flirt</span>
+        </button>
+      </div>
+    </div>
+    <div id="invitation" hidden>
+      <button data-chat="decline">Not now</button>
+      <button data-chat="confirm">Yes, kiss</button>
+    </div>
+    <button data-chat="stop" hidden>Back to chat</button>
+  </dialog>
+  <script>/* GAME */</script>
+</body>
+</html>

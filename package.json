@@ -1,0 +1,20 @@
+{
+  "name": "sunbreak-city",
+  "version": "1.0.0",
+  "author": "K2S (https://x.com/k2sbhai)",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "deploy": "npm run build && npx wrangler pages deploy dist --project-name sunbreakcity --branch main",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@fontsource/barlow": "5.3.1",
+    "@fontsource/barlow-condensed": "5.3.1",
+    "three": "0.180.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2"
+  }
+}
