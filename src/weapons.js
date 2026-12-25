@@ -1,6 +1,7 @@
 import { Matrix4, Vector3 } from 'three'
 import { TAU, clamp, damp, dist2, heading, random } from './math.js'
 import { trace } from './trace.js'
+import { vehicleFrame } from './first-person.js'
 
 // Weapon space: the origin is the trigger hand, the barrel points along -z and up is +y.
 // `at` and `low` place the trigger hand relative to the middle of the shoulders.
@@ -29,12 +30,23 @@ export const WEAPONS = [
     name:'Sunburst',type:'Bazooka',size:1,rate:.42,reload:1.5,range:330,rocket:true,
     kick:1.7,climb:.052,loud:62,muzzle:[0,.137,-.76],
     at:[.205,-.026,-.2],low:[.212,-.034,-.16],dip:.26,cross:.05,twist:.1,support:[0,-.004,-.2]
+  },
+  {
+    // `hold` keeps a pressed button from emptying the pouch.
+    name:'Barnacle',type:'Sticky bomb',size:5,rate:.5,hold:Infinity,reload:1.6,range:44,thrown:true,
+    kick:.8,climb:.006,side:true,muzzle:[0,.06,-.03],
+    at:[.13,-.09,-.36],low:[.12,-.31,-.29],dip:-.35,cross:.3,twist:0,support:[-.052,.022,-.012]
   }
 ]
+export const BOMB = WEAPONS.findIndex(w=>w.thrown)
 export const BLAST = 8.6
+// How many bombs can be out at once, how fast they are thrown, and how quickly they fall.
+export const MOST = 6
+const THROW = 17, FALL = 15
 const CHEST = 1.42, FUSE = 1.6
 const start = new Vector3(), dir = new Vector3(), end = new Vector3(), line = new Vector3()
 const across = new Vector3(), above = new Vector3(), up = new Vector3(0,1,0)
+const mount = new Matrix4(), gap = new Vector3()
 
 export class Arsenal {
   constructor(game) {
@@ -44,6 +56,7 @@ export class Arsenal {
     this.last = 0
     this.ammo = WEAPONS.map(w=>w.size)
     this.rockets = []
+    this.bombs = []
     this.burning = []
     this.eye = new Vector3(0,CHEST,0)
     this.ray = new Vector3(0,0,-1)
@@ -90,8 +103,9 @@ export class Arsenal {
     this.hold.id = index
     game.crowd?.partWays()
     game.effects('draw',game.player,index)
-    game.notice(this.introduced ? weapon.name : `${weapon.name}  /  Click to fire, right-click to aim`)
-    this.introduced = true
+    if (weapon.thrown && !this.taught) game.notice(`${weapon.name}  /  Click to throw, K to set it off`)
+    else game.notice(this.introduced || weapon.thrown ? weapon.name : `${weapon.name}  /  Click to fire, right-click to aim`)
+    this.introduced ||= !weapon.thrown
   }
   cycle(step) {
     const allowed = WEAPONS.map((w,i)=>i).filter(i=>this.game.player.id<0 || WEAPONS[i].side)
@@ -109,8 +123,10 @@ export class Arsenal {
     this.game.effects('holster',this.game.player)
     if (text) this.game.notice(text)
   }
+  // Whatever was thrown is taken away along with the rest.
   refill() {
     this.ammo = WEAPONS.map(w=>w.size)
+    this.bombs = []
   }
   reload() {
     if (!this.armed || this.reloading>0 || this.ammo[this.current]===this.weapon.size) return
@@ -141,6 +157,7 @@ export class Arsenal {
     const {game,hold} = this
     this.burn(dt)
     this.fly(dt)
+    this.stick(dt)
     const p = game.player
     if (!this.armed) return
     if (p.swimming) return this.holster('Weapons stay dry  /  Leave the water to use them')
@@ -169,6 +186,10 @@ export class Arsenal {
   }
   fire() {
     const {game,weapon,hold,ray,rng} = this, p = game.player
+    if (weapon.thrown && this.bombs.length>=MOST) {
+      this.queued = 0
+      return game.notice(`${MOST} bombs are out  /  K to set them off`)
+    }
     this.sight()
     this.ammo[this.current]--
     this.cool = weapon.rate
@@ -182,6 +203,7 @@ export class Arsenal {
     // Third person fires from the chest. In first person the shot leaves the eye it was aimed from.
     const from = this.near>0 ? new Vector3(p.x,p.y+(seated ? 1.3 : CHEST),p.z) : eye.clone()
     if (weapon.rocket) this.launch(from,p)
+    else if (weapon.thrown) this.toss(from,p)
     else {
       const wide = this.spread
       across.crossVectors(ray,up).normalize()
@@ -196,7 +218,7 @@ export class Arsenal {
     }
     // Holding the trigger opens the spread fully after about a second, whatever the fire rate.
     this.bloom = Math.min(1,this.bloom+weapon.rate*2.2)
-    this.alarm(p,weapon.loud,6.5)
+    if (weapon.loud) this.alarm(p,weapon.loud,6.5)
   }
   shoot(eye,from,p) {
     const {game,weapon} = this
@@ -214,7 +236,21 @@ export class Arsenal {
       }
     }
     if (hit) this.land(hit,length)
+    this.nick(eye,end)
     return {x:end.x,y:end.y,z:end.z}
+  }
+  // A bullet that passes through a bomb sets it off.
+  nick(eye,end) {
+    line.subVectors(end,eye)
+    const length = line.length()
+    line.divideScalar(length||1)
+    for (const bomb of this.bombs) {
+      gap.subVectors(bomb,eye)
+      const along = gap.dot(line)
+      if (along<0 || along>length+.3 || gap.addScaledVector(line,-along).length()>.15) continue
+      bomb.fuse ||= .01
+      this.confirm('hit')
+    }
   }
   land(hit,length) {
     const {game,weapon} = this
@@ -286,6 +322,89 @@ export class Arsenal {
     if (off>.9) rocket.seek = null
     else if (off>.001) course.lerp(line,Math.min(1,1.9*dt/off)).normalize()
   }
+  // Thrown in an arc that ends where the crosshair points, as long as that is within reach.
+  toss(from,p) {
+    const {game,rng} = this
+    dir.subVectors(this.target,from)
+    const d = dir.length()
+    if (d<.05) dir.copy(this.ray)
+    // A throw from a moving ride leaves that much faster.
+    const speed = THROW+Math.max(0,(p.vx*dir.x+p.vz*dir.z)/Math.max(d,.05)), time = clamp(d/speed,.05,1.5)
+    dir.divideScalar(time).clampLength(0,speed+5)
+    this.bombs.push({x:from.x,y:from.y,z:from.z,vx:dir.x,vy:dir.y+FALL*time/2,vz:dir.z,nx:0,ny:1,nz:0,turn:rng()*TAU,
+      born:game.time,owner:p.id<0 ? null : p,stuck:false,host:null,spot:null,fuse:0})
+    game.effects('throw',{x:from.x,y:from.y,z:from.z,a:this.yaw})
+  }
+  // Moves bombs in the air, carries along the ones on vehicles, and counts down the ones that were set off.
+  stick(dt) {
+    const {game,bombs} = this
+    if (!bombs.length) return
+    const p = game.player
+    let rides
+    this.bombs = bombs.filter(bomb=>{
+      const {host} = bomb
+      if (dist2(bomb,p)>260**2) return false
+      if (!bomb.stuck) return this.drift(bomb,dt)
+      if (host?.kind) {
+        // Whatever it was stuck to is gone, so it drops.
+        if (host.broken) Object.assign(bomb,{stuck:false,host:null,vx:0,vy:0,vz:0,owner:null})
+      } else if (host) {
+        rides ??= this.vehicles()
+        if (!rides.includes(host)) return false
+        this.carry(bomb)
+      }
+      return true
+    })
+    const due = this.bombs.filter(bomb=>bomb.fuse>0 && (bomb.fuse-=dt)<=0)
+    this.bombs = this.bombs.filter(bomb=>!due.includes(bomb))
+    for (const {x,y,z,nx,ny,nz} of due) this.explode(x+nx*.32,y+ny*.32,z+nz*.32)
+  }
+  drift(bomb,dt) {
+    const {game} = this
+    dir.set(bomb.vx,bomb.vy,bomb.vz)
+    const speed = dir.length(), step = speed*dt
+    dir.divideScalar(speed||1)
+    const hit = speed>.01 ? trace(game,bomb,dir,step+.03,{skip:game.time-bomb.born<.4 ? bomb.owner : null}) : null
+    bomb.vy -= FALL*dt
+    bomb.turn += dt*7
+    if (!hit) {
+      bomb.x += dir.x*step
+      bomb.y += dir.y*step
+      bomb.z += dir.z*step
+      return bomb.y>-3
+    }
+    if (hit.kind==='water') {
+      game.effects('impact',hit,'water')
+      return false
+    }
+    if (hit.kind==='person') {
+      // It only sticks to hard things.
+      const into = bomb.vx*hit.nx+bomb.vz*hit.nz
+      Object.assign(bomb,{vx:(bomb.vx-2*into*hit.nx)*.22,vy:Math.min(bomb.vy,1)*.4,vz:(bomb.vz-2*into*hit.nz)*.22})
+      return true
+    }
+    Object.assign(bomb,{x:hit.x,y:hit.y,z:hit.z,nx:hit.nx,ny:hit.ny,nz:hit.nz,stuck:true,host:hit.obj})
+    if (hit.kind==='car') {
+      const car = hit.obj, s = Math.sin(car.a), c = Math.cos(car.a), dx = hit.x-car.x, dz = hit.z-car.z
+      bomb.spot = {at:new Vector3(dx*c+dz*s,hit.y-car.y,dz*c-dx*s),out:new Vector3(hit.nx*c+hit.nz*s,hit.ny,hit.nz*c-hit.nx*s)}
+    }
+    game.effects('stick',bomb,hit.kind)
+    return true
+  }
+  carry(bomb) {
+    vehicleFrame(mount,bomb.host)
+    const {x,y,z} = line.copy(bomb.spot.at).applyMatrix4(mount)
+    const {x:nx,y:ny,z:nz} = gap.copy(bomb.spot.out).transformDirection(mount)
+    Object.assign(bomb,{x,y,z,nx,ny,nz})
+  }
+  // Everything that was thrown goes off, one after the other.
+  detonate() {
+    const {game} = this, live = this.bombs.filter(bomb=>!(bomb.fuse>0))
+    if (!live.length) return game.notice(this.bombs.length ? 'Any moment now' : 'No sticky bombs out there')
+    live.forEach((bomb,i)=>{bomb.fuse = .14+i*.12})
+    this.taught = true
+    game.effects('trigger',game.player)
+  }
   burst({x,y,z},hit) {
     if (hit?.obj && hit.kind==='car' && hit.obj!==this.game.player) this.confirm('down')
     if (!hit) return this.explode(x,y,z)
@@ -352,6 +471,9 @@ export class Arsenal {
     }
     game.effects('explode',at,BLAST)
     game.jolt = Math.max(game.jolt,clamp(1.25-Math.sqrt(dist2(p,at))/42))
+    // One bomb sets off the next.
+    for (const bomb of this.bombs) if (Math.hypot(bomb.x-x,bomb.y-y,bomb.z-z)<5.5) bomb.fuse ||= rng.range(.06,.18)
+    game.bank?.blast(at)
     let fell = 0, officers = 0
     for (const person of game.crowd?.people || []) {
       if (person.down || dist2(person,at)>BLAST**2) continue

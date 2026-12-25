@@ -8,7 +8,7 @@ import { Arsenal, WEAPONS } from '../src/weapons.js'
 import { trace } from '../src/trace.js'
 import { dist2, random } from '../src/math.js'
 
-const [PISTOL,SMG,SHOTGUN,RIFLE,BAZOOKA] = [0,1,2,3,4]
+const [PISTOL,SMG,SHOTGUN,RIFLE,BAZOOKA,BOMB] = [0,1,2,3,4,5]
 function city({traffic=true,foot=true}={}) {
   const g = new Game(new Island())
   if (traffic) g.traffic = new Traffic(g)
@@ -115,7 +115,10 @@ test('drawing, switching and holstering weapons',()=>{
   arsenal.toggle()
   assert.equal(arsenal.current,PISTOL)
   arsenal.cycle(-1)
+  assert.equal(arsenal.current,BOMB)
+  arsenal.cycle(-1)
   assert.equal(arsenal.current,BAZOOKA)
+  arsenal.cycle(1)
   arsenal.cycle(1)
   assert.equal(arsenal.current,PISTOL)
   arsenal.select(RIFLE)
@@ -315,6 +318,9 @@ test('small weapons work from a vehicle; long ones step out first when it is slo
   assert.equal(count(g,'gun'),1)
   g.arsenal.cycle(1)
   assert.equal(g.arsenal.current,SMG)
+  // The long guns are skipped in a ride. The sticky bombs are not.
+  g.arsenal.cycle(1)
+  assert.equal(g.arsenal.current,BOMB)
   g.arsenal.cycle(1)
   assert.equal(g.arsenal.current,PISTOL)
   g.arsenal.holster()
@@ -451,7 +457,7 @@ test('ten minutes of random play never produces a broken state',()=>{
       const near = rng.pick(g.crowd.people) || sky(g)
       g.goal = rng()<.5 ? near : rng.pick(g.traffic.cars) || near
       const act = rng()
-      if (act<.35) g.arsenal.select(Math.floor(rng()*5))
+      if (act<.35) g.arsenal.select(Math.floor(rng()*6))
       else if (act<.45) g.arsenal.cycle(rng()<.5 ? 1 : -1)
       else if (act<.5) g.arsenal.toggle()
       else if (act<.62) g.toggleFoot()
@@ -461,6 +467,7 @@ test('ten minutes of random play never produces a broken state',()=>{
       else if (act<.8) g.jump()
       else if (act<.84) g.arsenal.reload()
       else if (act<.86) g.crowd.wave(g)
+      else if (act<.94) g.arsenal.detonate()
     }
     if (i%6===0 && g.goal) aim(g,g.goal,rng.range(-.2,1.4))
     g.step(STEP,keys)

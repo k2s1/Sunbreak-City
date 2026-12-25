@@ -2,6 +2,7 @@ import * as T from 'three'
 import { texture } from './art.js'
 import { RIDES } from './drive.js'
 import { seats } from './first-person.js'
+import { copied } from './light.js'
 import { mesh, pose, Shape, span } from './geometry.js'
 
 const sides=[-1,1], black=0x101622, leather=0x212839, silver=0xa9b5c3, skin=0xc78057, mint=0x50e7ca
@@ -117,7 +118,7 @@ function cabin(id,parts) {
   instrument(group,trim,screen,-.328,-.639,.222,-.476)
   mesh(group,trim,materials.trim,false,false)
   mesh(group,glass,materials.windows,false,false)
-  const body=mesh(group,paint,materials.paint.clone(),false,false)
+  const body=mesh(group,paint,copied(materials.paint),false,false)
   return {group,body,...steering(group,materials,parts.arms,parts.gloves)}
 }
 
@@ -198,7 +199,6 @@ export class Cockpit {
     this.root.matrixWorldNeedsUpdate=true
     if (model.body) {
       model.body.material.color.setHex(p.paint)
-      model.body.material.envMapIntensity=this.materials.paint.envMapIntensity
       model.turn(p.steer)
     }
     this.display(p)

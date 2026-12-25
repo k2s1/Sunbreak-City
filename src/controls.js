@@ -2,11 +2,12 @@ import { Quaternion, Vector3 } from 'three'
 import { angle, clamp, damp, mix } from './math.js'
 import { eyeView } from './first-person.js'
 import { trace } from './trace.js'
+import { ceilingAt } from './bank.js'
 
 const keyNames = new Set(['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight',
   'Space','ShiftLeft','ShiftRight','KeyB','KeyC','KeyE','KeyF','KeyH','KeyJ','KeyM','KeyP','KeyR','KeyT','KeyV','KeyN',
   'KeyU','Escape','Digit1','Digit2','Digit3','Digit4','Digit5','Digit6','Digit7','Digit8','Digit9','Digit0',
-  'KeyQ','KeyX','KeyZ','KeyG','KeyL','Enter'])
+  'KeyQ','KeyX','KeyZ','KeyG','KeyL','KeyK','Minus','Enter'])
 const pivot = new Vector3(), forward = new Vector3(), right = new Vector3(), back = new Vector3(), spot = new Vector3()
 const ray = new Vector3(), chest = new Vector3(), facing = new Quaternion()
 // How far past `edge` a position lies, from -1 at one border of the window to 1 at the other.
@@ -253,7 +254,8 @@ export class Controls {
     return {
       go:Number(k.has('KeyW')||k.has('ArrowUp'))-Number(k.has('KeyS')||k.has('ArrowDown')),
       turn:Number(k.has('KeyD')||k.has('ArrowRight'))-Number(k.has('KeyA')||k.has('ArrowLeft')),
-      hand:k.has('Space'),boost:k.has('ShiftLeft')||k.has('ShiftRight'),view:this.heading,fire,aim:this.sights
+      hand:k.has('Space'),boost:k.has('ShiftLeft')||k.has('ShiftRight'),view:this.heading,fire,aim:this.sights,
+      use:k.has('KeyE')
     }
   }
   setFirst(first,announce=true) {
@@ -276,7 +278,8 @@ export class Controls {
   avoid(x,z,sx,sz,requested) {
     let distance = requested
     for (const obj of this.game.island.solid.near(x,z,requested,this.nearby)) {
-      if (obj.kind==='ramp' || !obj.w && obj.kind !== 'guard' && obj.kind !== 'kiosk') continue
+      // The camera looks over counters and tables.
+      if (obj.kind==='ramp' || obj.h<1.6 || !obj.w && obj.kind !== 'guard' && obj.kind !== 'kiosk') continue
       const w = (obj.w || obj.radius*2) * .5 + .3
       const d = (obj.d || obj.radius*2) * .5 + .3
       const tx = (obj.x-x)/(sx||.00001), tz = (obj.z-z)/(sz||.00001)
@@ -374,7 +377,8 @@ export class Controls {
     // The aiming camera looks much further up and down than the chase camera may move.
     const tilt = clamp(this.tilt,-.24,.48)
     const x = p.x+sx*d, z = p.z+sz*d
-    const y = Math.max(this.game.island.ground(x,z)+.52,this.y+y0+height+tilt*d+cut*.47)
+    const roof = Math.min(ceilingAt(p.x,p.z),ceilingAt(x,z))-.35
+    const y = Math.min(roof,Math.max(this.game.island.ground(x,z)+.52,this.y+y0+height+tilt*d+cut*.47))
     const pitch = Math.atan2(y-this.y-y0,d)-(foot ? .093 : .078)
     const camera = this.camera
     camera.position.set(x,y+Math.sin(this.game.time*83)*jolt*.18,z)

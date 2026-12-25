@@ -2,6 +2,7 @@ import { angle, clamp, damp, dist2, heading, mix, random } from './math.js'
 import { END, WEST, avenueAt, contact, crossAt, onRoad, roadX } from './island.js'
 import { RIDES, hull } from './drive.js'
 import { trace } from './trace.js'
+import { STEPS, curbside, doorway, zoneAt } from './bank.js'
 
 // Character styles from here on wear the uniform.
 export const OFFICER = 12
@@ -182,7 +183,7 @@ export class Police {
   ready(game,car) {
     const p = game.player
     if (car.crew || car.calm || car.disabled || car.wait>0 || car.stun>0 || car.fuse>0 || !car.team.length || Math.abs(car.speed)>2.6) return false
-    const range = Math.sqrt(dist2(car,p))
+    const range = Math.sqrt(dist2(car,curbside(p)))
     return p.id<0 ? range<(car.cut>0 ? 22 : 17) || car.search>3 && range<44 : p.speed<1.4 && range<10
   }
   deploy(car) {
@@ -276,7 +277,9 @@ export class Police {
     if (game.heat<=0) return this.leave(o)
     const goal = this.goal(o,p), d = Math.hypot(goal.x-o.x,goal.z-o.z)
     if (this.lost(game,o,p,d,dt)) return this.leave(o)
-    const touching = Math.abs(o.y-p.y)<1.4 && !p.swimming && !(o.flinch>0) && (foot ? d<1.5 : this.overlap(o.x,o.z,p,1)>0)
+    // Someone in another room is out of reach, and the way there leads through a door.
+    const via = doorway(o,p)
+    const touching = !via && Math.abs(o.y-p.y)<1.4 && !p.swimming && !(o.flinch>0) && (foot ? d<1.5 : this.overlap(o.x,o.z,p,1)>0)
     if (!foot) duty.grip = touching && p.speed<2.6
     else if (!touching) duty.grip = false
     else if (duty.grip) this.hold(p,duty)
@@ -287,6 +290,7 @@ export class Police {
       duty.shout = this.rng.range(2.4,5)
       this.hush = 1.9
     }
+    if (via) return this.move(o,via,Math.hypot(via.x-o.x,via.z-o.z)+1,RUN,0,dt)
     // Late arrivals form a ring instead of crowding in.
     let ahead = 0
     for (const other of this.active) if (other!==o && dist2(other,goal)<d*d) ahead++
@@ -319,11 +323,13 @@ export class Police {
   }
   lost(game,o,p,d,dt) {
     const {duty} = o
-    const gone = p.id<0 ? d>34 || p.speed>6.4 && d>(duty.car ? 6 : 16) : p.speed>4 && d>5
+    // The alarm tells everyone where to look.
+    const told = !!game.bank?.alarm && zoneAt(p.x,p.z)>0
+    const gone = told ? false : p.id<0 ? d>34 || p.speed>6.4 && d>(duty.car ? 6 : 16) : p.speed>4 && d>5
     duty.lost = gone ? duty.lost+dt : Math.max(0,duty.lost-dt*2)
     if ((duty.look-=dt)<=0) {
       duty.look = .4
-      duty.blind = d<5 || this.sees(game,o) ? 0 : duty.blind+.4
+      duty.blind = told || d<5 || this.sees(game,o) ? 0 : duty.blind+.4
     }
     return d>52 || duty.blind>7 || duty.lost>(duty.car ? .9 : 2.4)
   }
@@ -345,7 +351,11 @@ export class Police {
     // Nobody is around to see how the last ones got back.
     if (d>70 || duty.age>13 && d>32) this.remove(o)
     else if (left<.5) this.turnTo(duty,'board')
-    else this.move(o,at,left,game.heat>0 ? 5.7 : 2.1,.1,dt)
+    else {
+      const via = doorway(o,at), pace = game.heat>0 ? 5.7 : 2.1
+      if (via) this.move(o,via,Math.hypot(via.x-o.x,via.z-o.z)+1,pace,0,dt)
+      else this.move(o,at,left,pace,.1,dt)
+    }
   }
 
   patrol(game,o,dt) {
@@ -355,6 +365,8 @@ export class Police {
       const range = p.id<0 ? 46 : p.speed<5 ? 26 : 0
       if (dist2(o,p)<range*range && this.sees(game,o)) return this.react(duty)
     }
+    const exit = doorway(o,STEPS)
+    if (exit) return this.move(o,exit,Math.hypot(exit.x-o.x,exit.z-o.z)+1,2.1,0,dt)
     if (lead && !lead.down && lead.duty.state==='beat' && dist2(o,lead)<30**2) {
       const at = {x:lead.x+beat.side*.98,z:lead.z}, d = Math.hypot(at.x-o.x,at.z-o.z)
       if (lead.duty.pause>0) {
@@ -507,6 +519,7 @@ export class Police {
 
   // Officers who hear shots or an explosion head for the player without having seen anything.
   alert(at,radius) {
+    if (this.crowd.game.job?.grace>0) return
     for (const o of this.crowd.people) {
       if (o.duty?.state==='beat' && !o.down && !o.tumble && dist2(o,at)<Math.min(64,radius)**2) this.react(o.duty)
     }

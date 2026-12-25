@@ -25,10 +25,8 @@ function backdrop(target) {
           vec2 tap=vec2(cos(a),sin(a))*sqrt(float(i)+.5);
           c+=texture2D(photo,st+tap*pixel).rgb;
         }
-        c/=14.;
         float light=1.-.46*dot(st-.5,st-.5);
-        gl_FragColor=vec4(c*light,1.);
-        #include <colorspace_fragment>
+        gl_FragColor=vec4(c/14.*light,0.);
       }`
   }))
   mesh.frustumCulled=false
@@ -44,11 +42,13 @@ function light(scene,color,strength,x,y,z) {
 }
 
 export class Portrait {
-  constructor(people) {
+  constructor(people,picture) {
     this.people=people
+    this.picture=picture
     const scene=this.scene=new T.Scene()
+    picture.follow(scene)
     this.camera=new T.PerspectiveCamera(32,1,.04,30)
-    this.photo=new T.WebGLRenderTarget(1,1)
+    this.photo=new T.WebGLRenderTarget(1,1,{type:T.HalfFloatType,samples:4})
     this.backdrop=backdrop(this.photo)
     this.fill=new T.HemisphereLight(0xfff8fe,0xffdac5,1.56)
     scene.add(this.backdrop,this.fill)
@@ -85,11 +85,13 @@ export class Portrait {
     renderer.setRenderTarget(null)
     const blur=clamp(Math.min(w,h)/416,1.3,2.6)
     this.backdrop.material.uniforms.pixel.value.set(blur/w,blur/h)
-    this.fill.intensity=1.59-sky.night*.49
-    this.key.intensity=2.18-sky.night*.81
+    // The camera opens up after dark, so the lights here come down by as much.
+    const dim=.95/sky.exposure
+    this.fill.intensity=(1.59-sky.night*.62)*dim
+    this.key.intensity=(2.6-sky.night*1.1)*dim
     this.key.color.set(sky.dusk>.5?0xffce9b:0xffeed9)
     this.rim.color.set(sky.night>.4?0x79d7ff:0xffe5b4)
-    this.rim.intensity=1.97+sky.dusk
+    this.rim.intensity=(2.3+sky.dusk)*dim
     this.chat=social.chat
     this.w=w
     this.h=h
@@ -139,6 +141,6 @@ export class Portrait {
     cam.position.set(.085*Math.sin(t*.57),aim+.163,distance)
     cam.lookAt(0,aim,0)
     cam.updateProjectionMatrix()
-    renderer.render(this.scene,cam)
+    this.picture.draw(this.scene,cam,{world:false,time:t})
   }
 }

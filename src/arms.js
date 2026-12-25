@@ -193,6 +193,22 @@ function missile(s) {
     s.box(teal,Math.cos(a)*.062,Math.sin(a)*.062,.235,.072,.005,.085,0,0,a)
   }
 }
+function charge(s,lit) {
+  // A squat charge with a grip on top and a blinking diode.
+  s.cyl(slate,0,.02,-.02,.052,.05,.045,18,-Math.PI/2)
+  s.cyl(ink,0,.02,.005,.04,.016,.04,18,-Math.PI/2)
+  s.torus(coral,0,.02,-.043,.052,.007,Math.PI/2,0,0,18,6)
+  for (const side of sides) {
+    s.box(ink,side*.032,.055,-.02,.012,.018,.05)
+    s.box(ink,side*.016,.069,-.02,.02,.011,.05)
+  }
+  s.box(gold,0,.032,.012,.024,.018,.008)
+  lit.box(0xff3b30,0,.047,.017,.008,.008,.004)
+  for (let i=0;i<4;i++) {
+    const a=i*Math.PI/2+.4
+    s.box(ink,Math.cos(a)*.05,.02,-.02+Math.sin(a)*.05,.012,.03,.012,a)
+  }
+}
 const make=draw=>{
   const s=new Shape()
   draw(s)
@@ -201,7 +217,7 @@ const make=draw=>{
 let built
 // `lit` holds the few sight markings that glow in the dark.
 export const armsShapes=()=>built??={
-  weapons:[pistol,submachine,shotgun,rifle,bazooka].map(draw=>{
+  weapons:[pistol,submachine,shotgun,rifle,bazooka,charge].map(draw=>{
     const body=new Shape(), lit=new Shape()
     draw(body,lit)
     return {body,lit}

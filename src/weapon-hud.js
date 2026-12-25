@@ -4,7 +4,7 @@ import { WEAPONS } from './weapons.js'
 import { TAU, clamp, damp } from './math.js'
 
 const white='#fff', panel='rgba(8,21,39,.78)', coral='#ff6a55', pale='#b9d3e2', shadow='#05101fb0'
-const keys=['6','7','8','9','0'], SLOT=36, STEP=39, WIDTH=192
+const keys=[['6','Digit6'],['7','Digit7'],['8','Digit8'],['9','Digit9'],['0','Digit0'],['–','Minus']], SLOT=36, STEP=39, WIDTH=192
 
 // Strokes a shape twice so that it reads on bright sand and on dark streets.
 function outlined(g,width,c,trace) {
@@ -36,11 +36,11 @@ export class WeaponHud {
     let x=right-slots.length*STEP+STEP-SLOT
     if (game.player.swimming) g.globalAlpha=.45
     for (const i of slots) {
-      const code='Digit'+keys[i], on=arsenal.current===i
+      const [label,code]=keys[i], on=arsenal.current===i
       rounded(g,x,y,SLOT,40,8,on ? mint : controls.hover===code ? '#15455c' : panel)
-      text(g,keys[i],x+6,y+9.5,'800 11px Barlow',on ? navy : pale)
+      text(g,label,x+6,y+9.5,'800 11px Barlow',on ? navy : pale)
       g.drawImage(this.icons.get(i+(on ? navy : white)),x+3,y+16,30,20)
-      hit(code,`${on ? 'Put away' : 'Draw'} ${WEAPONS[i].name}  [${keys[i]}]`,x-1,y-2,STEP-1,44)
+      hit(code,`${on ? 'Put away' : 'Draw'} ${WEAPONS[i].name}  [${label}]`,x-1,y-2,STEP-1,44)
       x+=STEP
     }
     g.globalAlpha=1

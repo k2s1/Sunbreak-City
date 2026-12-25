@@ -5,6 +5,7 @@ import { RIDES } from './drive.js'
 import { pierAt, roadX } from './island.js'
 import { TAU, clamp, mix, random } from './math.js'
 import { isWater } from './trace.js'
+import { share, sheer } from './light.js'
 
 const fragments = {
   umbrella:[0xc7a782,0xffffff],trash:[0x294857,0xd0dde7],hydrant:[0xe5381c,0xd8c8b2],
@@ -83,11 +84,12 @@ function wave() {
 }
 // Instances carry no opacity, so each particle's fade travels in an unused corner of its matrix.
 function fading(options) {
-  const material = new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,...options})
-  const burning = options.blending===T.CustomBlending
+  const {burning,...rest} = options
+  const material = sheer(new T.MeshBasicMaterial({transparent:true,depthWrite:false,side:T.DoubleSide,...rest}))
   // Three.js would otherwise share one program between fire and smoke, because the function below reads the same for both.
   material.customProgramCacheKey = ()=>burning ? 'fire' : 'fading'
   material.onBeforeCompile = shader=>{
+    share(shader)
     shader.vertexShader = 'varying float vFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`
       mat4 place = instanceMatrix;
       vFade = 1.-place[0][3];
@@ -133,19 +135,19 @@ export class Effects {
     bank.define('chunk',new T.BoxGeometry(),new T.MeshLambertMaterial(),true)
     bank.define('casing',new T.CylinderGeometry(.5,.5,1,9),new T.MeshLambertMaterial(),false)
     bank.define('spark',new T.BoxGeometry(),new T.MeshBasicMaterial(),false)
-    bank.define('spray',new T.SphereGeometry(.5,5,3),new T.MeshBasicMaterial({transparent:true,opacity:.69}),false)
-    bank.define('mark',new T.PlaneGeometry(),new T.MeshBasicMaterial({transparent:true,opacity:.56,depthWrite:false}),false)
+    bank.define('spray',new T.SphereGeometry(.5,5,3),sheer(new T.MeshBasicMaterial({transparent:true,opacity:.69})),false)
+    bank.define('mark',new T.PlaneGeometry(),sheer(new T.MeshBasicMaterial({transparent:true,opacity:.56,depthWrite:false})),false)
     const plane = new T.PlaneGeometry()
     bank.define('hole',plane,fading({map:hole(),side:T.FrontSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),false,false)
     bank.define('scorch',plane,fading({map:scorch(),side:T.FrontSide,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2}),false,false)
-    bank.define('smoke',plane,new T.MeshBasicMaterial({
+    bank.define('smoke',plane,sheer(new T.MeshBasicMaterial({
       transparent:true,map:softDot(),opacity:.34,depthWrite:false,side:T.DoubleSide
-    }),false,true,1)
+    })),false,true,1)
     const lumps = puff()
     bank.define('cloud',plane,fading({map:lumps}),false,false,1)
     bank.define('wave',plane,fading({map:wave(),blending:T.AdditiveBlending,fog:false}),false,false,2)
     bank.define('fire',plane,fading({
-      map:lumps,blending:T.CustomBlending,blendSrc:T.OneFactor,blendDst:T.OneMinusSrcAlphaFactor,fog:false
+      map:lumps,burning:true,premultipliedAlpha:true,fog:false
     }),false,false,2)
     bank.define('streak',new T.CylinderGeometry(.06,.5,1,5),new T.MeshBasicMaterial({fog:false}),false,false)
     bank.prepare()
@@ -183,6 +185,21 @@ export class Effects {
       for (let i=0;i<33;i++) this.spawn('spray',x,y+.15,z,rng.range(-6,6),rng.range(3,9),rng.range(-6,6),0xa8edfc,rng.range(.08,.28),rng.range(.45,1.16))
     } else if (type==='engine') {
       this.spawn('smoke',x+dx*1.2,y+1,z+dz*1.2,rng.range(-.39,.39),1.33,rng.range(-.4,.4),0x302d39,1.3,1.27)
+    } else if (type==='throw') {
+      for (let i=0;i<3;i++) this.drift('cloud',x,y,z,rng.range(-.6,.6),rng.range(.2,.9),rng.range(-.6,.6),
+        .1,rng.range(.2,.4),{grow:3.4,drag:3,dense:.25,from:0xe9e4e2})
+    } else if (type==='stick') {
+      this.drift('cloud',x,y,z,0,.4,0,.12,.3,{grow:2.6,drag:4,dense:.4,from:0xd8d2c8})
+    } else if (type==='cash') {
+      for (let i=0;i<5;i++) this.spawn('chunk',x+rng.range(-.3,.3),y+rng()*.4,z+rng.range(-.3,.3),
+        rng.range(-1.6,1.6),rng.range(1.4,3.2),rng.range(-1.6,1.6),info==='gold' ? 0xffd95e : 0xa8e0a8,rng.range(.03,.06),rng.range(.5,1),{lump:true})
+      this.drift('cloud',x,y+.3,z,0,.8,0,.2,.5,{grow:2.2,drag:2,dense:.3,from:info==='gold' ? 0xf3e2ae : 0xcfe8cf})
+    } else if (type==='vault') {
+      // Twisted steel and dust where the round door stood.
+      for (let i=0;i<14;i++) this.spawn('chunk',x+rng.range(-.4,.4),y+rng.range(-.9,.9),z+rng.range(-.9,.9),
+        rng.range(2,7),rng.range(-1,4),rng.range(-5,5),rng.pick([0x2a2d33,0x42464e,0x5a5044]),rng.range(.07,.24),rng.range(1.8,3.6),{lump:true})
+      for (let i=0;i<6;i++) this.drift('cloud',x,y+rng.range(-.6,.8),z+rng.range(-.6,.6),rng.range(.5,2),rng.range(.4,1.4),rng.range(-1,1),
+        rng.range(.5,.9),rng.range(1,2.2),{grow:2.8,drag:2.6,dense:.6,from:0x8d8578,to:0x5d5750})
     } else if (type==='gun') this.shells.push(info)
     else if (type==='impact') this.impact(who,info)
     else if (type==='launch') this.launch(who)
@@ -358,6 +375,11 @@ export class Effects {
       for (;fire.next<=this.time;fire.next+=.042/this.rich) this.blaze(fire)
     }
     for (const rocket of game.arsenal?.rockets || []) this.wake(rocket)
+    // Thrown bombs, blinking while they wait for the trigger.
+    for (const bomb of game.arsenal?.bombs || []) {
+      const blink = Math.sin(this.time*9)>0
+      bank.put('chunk',pose(bomb.x,bomb.y,bomb.z,bomb.turn,bomb.turn*.6,0,.07,.045,.07),bomb.fuse>0 ? 0xff4030 : blink ? 0x8f2626 : 0x23262c)
+    }
     let left=0
     for (const part of this.parts) {
       const life = (this.time-part.born)/part.life

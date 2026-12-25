@@ -160,6 +160,10 @@ export function trace(game,from,dir,reach,{solid=false,skip=null}={}) {
       } else if (!solid || bulky.has(obj.kind)) keep(drum(obj.x,obj.z,obj.radius,obj.y,obj.y+obj.h),'prop',obj)
     }
   }
+  for (const obj of island.overhead) {
+    bounds(obj.x,obj.z,obj.w,obj.d,obj.base,obj.h)
+    keep(box(o,d),'wall',obj)
+  }
   if (solid) return best
   keep(terrain(island),'ground',null)
   if (best?.kind==='ground' && isWater(island,best.x,best.z)) best.kind = 'water'

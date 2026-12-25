@@ -23,7 +23,8 @@ export function holdFrame(hold,yaw,out) {
   angles.set(pitch+kick*.1,-yaw,0,'YXZ')
   aimed.setFromEuler(angles)
   at.fromArray(weapon.at).applyQuaternion(aimed)
-  at.addScaledVector(low.set(0,0,1).applyQuaternion(aimed),kick*.035)
+  // Guns push back. A throw carries the hand forward.
+  at.addScaledVector(low.set(0,0,1).applyQuaternion(aimed),kick*(weapon.thrown ? -.2 : .035))
   lowered.setFromEuler(angles.set(weapon.dip,weapon.cross,0,'YXZ'))
   at.lerp(low.fromArray(weapon.low),1-ready)
   aimed.slerp(lowered,1-ready)

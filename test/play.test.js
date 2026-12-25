@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { Island, START, DESTINATIONS, END, onRoad } from '../src/island.js'
-import { Game, RIDES, STEP } from '../src/drive.js'
+import { Game, RIDES, STEP, makeVehicle } from '../src/drive.js'
 import { Traffic } from '../src/traffic.js'
 import { Crowd, skeleton } from '../src/crowd.js'
 
@@ -147,6 +147,27 @@ test('traffic collisions start chases, and a stopped player is released after a 
   advance(parked,8)
   assert.equal(parked.stars,0)
   assert.ok(parked.player.speed<1 && parked.player.damage===0)
+})
+
+test('a traffic car that clips you on foot is a shove, not a crash you caused',()=>{
+  // Walking from the car to the pier, a passing car brushes the player: no heat, no chaos, just pushed.
+  const g=game()
+  g.traffic=new Traffic(g)
+  g.toggleFoot()
+  const p=g.player
+  const car=makeVehicle(1,{x:p.x+1.5,z:p.z,a:Math.PI/2})
+  car.vx=-18
+  g.traffic.collide(g,p,car)
+  assert.equal(g.heat,0)
+  assert.equal(g.score,0)
+  assert.ok(p.vx<-4,'the player is still shoved')
+  // In a ride, the same knock is a crash and counts as reckless driving.
+  const h=game()
+  h.traffic=new Traffic(h)
+  const ride=h.player, other=makeVehicle(1,{x:ride.x,z:ride.z-1.8,a:0})
+  other.vz=18
+  h.traffic.collide(h,ride,other)
+  assert.ok(h.heat>.5 && h.score>0)
 })
 
 test('day rolls into night, the clock can be held and rain fades in and clears',()=>{

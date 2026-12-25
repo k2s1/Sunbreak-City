@@ -79,12 +79,14 @@ export class CastView {
   constructor(scene,models) {
     this.scene = scene
     this.models = models
-    this.material = new T.MeshStandardMaterial({vertexColors:true,roughness:.77})
+    this.material = new T.MeshStandardMaterial({vertexColors:true,roughness:.66})
+    this.material.defines.CITY_SKIN = ''
     this.actors = []
   }
   create() {
     const mesh = new T.SkinnedMesh(this.models[0],this.material)
     mesh.castShadow = mesh.receiveShadow = true
+    mesh.layers.enable(2)
     mesh.boundingSphere = new T.Sphere()
     // The game supplies absolute poses, including during tumbles. Keep the bones
     // outside the scene graph so its world-matrix pass can't reset those poses.

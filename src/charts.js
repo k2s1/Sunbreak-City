@@ -1,4 +1,6 @@
 import { BLOCK, COLS, DESTINATIONS, END, PIER, ROAD, WEST, roadX, roadSpawn, shore } from './island.js'
+import { BANK } from './bank.js'
+import { route } from './route.js'
 import { TAU, clamp, dist2 } from './math.js'
 
 export const amber = '#ffb531', mint = '#52f6dd', navy = '#0c1d30'
@@ -105,6 +107,8 @@ function paintIsland(island) {
   region(z=>roadX(0,z)+11,'#40546b')
   g.fillStyle='#2b3c54'
   for (const o of island.houses) g.fillRect(o.x-o.w/2,o.z-o.d/2,o.w,o.d)
+  g.fillStyle='#3e4c66'
+  g.fillRect(BANK.x-BANK.w/2,BANK.z-BANK.d/2,BANK.w,BANK.d)
   g.fillStyle='#5a9976'
   for (const o of island.parks) g.fillRect(o.x-o.w/2,o.z-o.d/2,o.w,o.d)
   g.fillStyle='#28c3ce'
@@ -171,12 +175,31 @@ export class Charts {
       disc(g,x,y,3.4,navy)
       disc(g,x,y,2.4,'#8fc6ff')
     }
-    if (game.waypoint) {
-      const [x,y]=xy(game.waypoint)
+    if (game.target) {
+      // The way there along the streets.
+      const pts=route(p,game.target)
       g.setLineDash([5,3])
-      line(g,0,0,x,y,3.2,amber)
+      g.beginPath()
+      g.moveTo(0,0)
+      for (const pt of pts.slice(1)) {
+        const [x,y]=xy(pt)
+        const d=Math.hypot(x,y)
+        if (d<r-4) g.lineTo(x,y)
+        else {
+          g.lineTo(x/d*(r-4),y/d*(r-4))
+          break
+        }
+      }
+      g.strokeStyle=amber
+      g.lineWidth=3.2
+      g.stroke()
       g.setLineDash([])
-      pin(g,x,y,6.2)
+      const [x,y]=xy(game.target)
+      if (Math.hypot(x,y)<r-8) pin(g,x,y,6.2)
+      else {
+        const d=Math.hypot(x,y)
+        disc(g,x/d*(r-9),y/d*(r-9),5,amber)
+      }
     }
     const edge=g.createRadialGradient(0,0,r*.4,0,0,r)
     edge.addColorStop(0,'#08192500')

@@ -7,6 +7,7 @@ import { vehicleFrame } from './first-person.js'
 import { grips } from './hold.js'
 import { WEAPONS } from './weapons.js'
 import { angle, clamp, damp, mix, random, smooth } from './math.js'
+import { lamps, share, sheer } from './light.js'
 
 // First-person placement of the trigger hand relative to the eye. `line` is the height of the sights,
 // `reach` how far away they sit when aiming, and `tip` levels the shotgun's bead with its rear ring.
@@ -15,7 +16,8 @@ const views = [
   {hip:[.135,-.186,-.36],line:.1352,reach:.31,flash:.17},
   {hip:[.14,-.186,-.335],line:.1214,reach:.27,flash:.34,tip:.028},
   {hip:[.14,-.192,-.34],line:.1512,reach:.27,flash:.25},
-  {hip:[.215,-.215,-.32],line:.228,reach:.27,flash:.5}
+  {hip:[.215,-.215,-.32],line:.228,reach:.27,flash:.5},
+  {hip:[.16,-.2,-.4],line:.09,reach:.3,flash:.2}
 ]
 // The first-person weapon is drawn at half size and half distance. It looks the same, and its muzzle stays out of walls.
 const NEAR = .5
@@ -23,6 +25,7 @@ const NEAR = .5
 const front = {value:0}
 function layered(material) {
   material.onBeforeCompile = shader=>{
+    share(shader)
     shader.uniforms.front = front
     shader.vertexShader = 'uniform float front;\n'+shader.vertexShader.replace('#include <project_vertex>',
       `#include <project_vertex>
@@ -74,13 +77,12 @@ const from = new T.Vector3(), to = new T.Vector3(), one = new T.Vector3(1,1,1)
 const turn = new T.Quaternion(), bent = new T.Quaternion(), angles = new T.Euler()
 
 export class Armory {
-  constructor(scene,camera,sky) {
+  constructor(scene,camera) {
     this.camera = camera
-    this.sky = sky
     this.rng = random(48151)
     const {weapons,round,missile} = armsShapes()
-    this.metal = layered(new T.MeshStandardMaterial({vertexColors:true,envMap:sky.env,envMapIntensity:.55,metalness:.32,roughness:.42}))
-    this.skin = layered(new T.MeshPhongMaterial({vertexColors:true,shininess:28,specular:0x232738,side:T.DoubleSide}))
+    this.metal = layered(new T.MeshStandardMaterial({vertexColors:true,metalness:.55,roughness:.36}))
+    this.skin = layered(new T.MeshStandardMaterial({vertexColors:true,roughness:.62,side:T.DoubleSide}))
     const lit = layered(new T.MeshBasicMaterial({vertexColors:true}))
     const solid = [], add = (shape,material,cast=true)=>{
       const m = mesh(scene,shape,material,false,false)
@@ -94,15 +96,12 @@ export class Armory {
     this.gloves = [-1,1].map(side=>add(glove(side),this.skin))
     this.arms = [0,1].map(()=>add(forearm(),this.skin))
     const additive = {vertexColors:true,transparent:true,blending:T.AdditiveBlending,depthWrite:false,side:T.DoubleSide,fog:false}
-    this.flare = add(flare(),layered(new T.MeshBasicMaterial({...additive,map:burst()})),false)
+    this.flare = add(flare(),layered(sheer(new T.MeshBasicMaterial({...additive,map:burst()}))),false)
     this.flare.renderOrder = 3
     this.bank = new Instances(scene)
-    this.bank.define('missile',missile,new T.MeshStandardMaterial({vertexColors:true,envMap:sky.env,envMapIntensity:.4,metalness:.3,roughness:.4}))
-    this.bank.define('tracer',new T.BoxGeometry(),new T.MeshBasicMaterial({...additive,vertexColors:false}),false,false,3)
-    // One permanent lamp serves every flash. Adding lights during play would rebuild every material.
-    this.lamp = new T.PointLight(0xffb56b,0,30,2)
-    scene.add(this.lamp)
-    this.glow = {left:0,time:1,power:0}
+    this.bank.define('missile',missile,new T.MeshStandardMaterial({vertexColors:true,metalness:.4,roughness:.4}))
+    this.bank.define('tracer',new T.BoxGeometry(),sheer(new T.MeshBasicMaterial({...additive,vertexColors:false})),false,false,3)
+    this.glow = {left:0,time:1,power:0,x:0,y:0,z:0,range:1}
     this.flash = {left:0,fresh:false,roll:0,size:1}
     this.tracers = []
     this.muzzle = new T.Vector3()
@@ -115,9 +114,7 @@ export class Armory {
   }
   shine(x,y,z,power,range,time) {
     if (power<this.glow.power*(this.glow.left/this.glow.time)) return
-    this.lamp.position.set(x,y,z)
-    this.lamp.distance = range
-    this.glow = {left:time,time,power}
+    this.glow = {left:time,time,power,x,y,z,range}
   }
   handle(type,who,info,ends) {
     if (type==='gun') {
@@ -126,7 +123,8 @@ export class Armory {
       if (this.tracers.length>70) this.tracers.splice(0,this.tracers.length-70)
     } else if (type==='launch') {
       this.flash = {left:.07,fresh:true,roll:this.rng()*6.28,size:views[4].flash}
-    } else if (type==='explode') this.shine(who.x,who.y+1.4,who.z,760,58,.5)
+    } else if (type==='explode') this.shine(who.x,who.y+1.4,who.z,150,58,.5)
+    else if (type==='vault') this.shine(who.x,who.y+1.2,who.z,120,42,.5)
   }
   set(m,matrix) {
     m.visible = true
@@ -254,7 +252,6 @@ export class Armory {
     for (const {marks} of this.weapons) if (marks) marks.visible = false
     this.flare.visible = false
     front.value = first ? 1 : 0
-    this.metal.envMapIntensity = .62-.45*this.sky.night
     if (arsenal.armed && !p.swimming) {
       this.id = arsenal.current
       if (first) this.own(game,controls,dt)
@@ -267,7 +264,7 @@ export class Armory {
         if (shot.fresh) {
           // The first-person weapon is so close that a lamp at its muzzle would wash out the hands.
           const ahead = first ? .8 : 0
-          this.shine(this.muzzle.x+Math.sin(arsenal.yaw)*ahead,this.muzzle.y+.25,this.muzzle.z-Math.cos(arsenal.yaw)*ahead,34*Math.min(shot.size,first ? .26 : 1)/.2,15,.07)
+          this.shine(this.muzzle.x+Math.sin(arsenal.yaw)*ahead,this.muzzle.y+.25,this.muzzle.z-Math.cos(arsenal.yaw)*ahead,9*Math.min(shot.size,first ? .26 : 1)/.2,15,.07)
         }
         const {body} = this.weapons[this.id]
         if (body.visible) {
@@ -285,8 +282,8 @@ export class Armory {
       this.bank.put('missile',pose(rocket.x,rocket.y,rocket.z,Math.asin(clamp(dir.y,-1,1)),-Math.atan2(dir.x,-dir.z),game.time*4,1.25))
     }
     this.bank.end()
-    const {glow} = this
-    this.lamp.intensity = glow.power*(clamp(glow.left/glow.time)**2)
+    const {glow} = this, shine = glow.power*(clamp(glow.left/glow.time)**2)
+    if (shine>.01) lamps.add(glow.x,glow.y,glow.z,glow.range,shine,shine*.46,shine*.15)
     glow.left = Math.max(0,glow.left-dt)
   }
 }

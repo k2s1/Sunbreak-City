@@ -1,5 +1,6 @@
 import { angle, clamp, damp, dist2, heading, mod } from './math.js'
 import { END, SEA, START, WEST, avenueAt, contact, crossAt, pierAt, roadSpawn, roadX, shore } from './island.js'
+import { zoneAt } from './bank.js'
 
 export const RIDES = [
   { name:'Corsa GT', type:'Sports car', paint:0xff6514, length:4.67, width:2.08, wheel:.363, axle:2.81, max:66, power:12.9, grip:9.2, turn:.51, weight:1 },
@@ -133,8 +134,14 @@ export class Game {
     this.resetView = () => {}
     this.waypoint = null
     this.arsenal = null
+    this.bank = null
+    this.job = null
+    this.cash = 0
   }
   get stars() { return Math.ceil(this.heat) }
+  // Where the route leads: the mission comes before a pin on the map.
+  get target() { return this.job?.target ?? this.waypoint }
+  get indoors() { return zoneAt(this.player.x,this.player.z)>0 }
   greenLight(x,z) {
     return mod(this.time + avenueAt(x,z)*3 + crossAt(z)/144*5,18) < 10.5
   }
@@ -146,10 +153,13 @@ export class Game {
     if (crime) this.report(crime)
   }
   report(crime) {
+    // Nobody has answered the alarm yet.
+    if (this.job?.grace>0) return
     this.heat = Math.min(5,this.heat+crime)
     this.offense = this.time
   }
   change(id, old = this.player) {
+    if (this.indoors) return this.notice('Rides stay outside the bank')
     const moving = this.player
     const next = makeVehicle(id,old,old.id === id ? old.paint : RIDES[id]?.paint)
     for (const k of ['vx','vz','vy','grounded','air']) next[k] = moving[k]
@@ -168,7 +178,7 @@ export class Game {
       if (p.speed>9 || !p.grounded) return this.notice('Slow down to exit')
       const pos = [1,-1,1.6,-1.6].map(s => ({
         x:p.x + Math.cos(p.a)*s*1.9, z:p.z + Math.sin(p.a)*s*1.9, a:p.a
-      })).find(q=>this.island.free(q.x,q.z,.34))
+      })).find(q=>this.island.free(q.x,q.z,.34) && !zoneAt(q.x,q.z))
       if (!pos) return this.notice('Need more room')
       this.lastRide = p.id
       this.parked = p
@@ -189,7 +199,7 @@ export class Game {
     this.resetView(true)
   }
   nearestRide() {
-    if (this.player.id !== -1) return
+    if (this.player.id !== -1 || this.indoors) return
     let best = 17, result
     for (const item of [this.parked, ...(this.traffic?.cars || [])]) {
       if (!item || item.police || item.wreck || item.fuse>0 || item.speed>6) continue
@@ -231,6 +241,7 @@ export class Game {
   }
   repair() {
     const p = this.player
+    if (this.indoors) return this.notice('The front door is the way out')
     this.travel(roadSpawn(p.x,p.z,p.a),p.id < 0 ? 'Back on the street' : 'Repaired & reset')
   }
   crash(force, normal, what) {
@@ -399,6 +410,8 @@ export class Game {
     this.traffic?.update(this,dt)
     this.crowd?.update(this,dt)
     this.arsenal?.update(dt,keys)
+    this.bank?.update(dt)
+    this.job?.update(dt,keys)
     if (this.waypoint && dist2(p,this.waypoint)<11*11) {
       this.waypoint = null
       this.notice('Destination reached')

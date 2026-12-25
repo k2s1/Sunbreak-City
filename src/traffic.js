@@ -1,6 +1,7 @@
 import { makeVehicle, impact, RIDES } from './drive.js'
 import { angle, clamp, damp, dist2, heading, random } from './math.js'
 import { BLOCK, COLS, END, WEST, avenueAt, contact, crossAt, roadX, roadSpawn } from './island.js'
+import { curbside } from './bank.js'
 
 const colors = [0xffffef,0xf1433e,0x3d93bd,0xfebb2d,0x58617b,0x242935,0xace3de,0xa6597d,0x2587e6]
 const weight = car => RIDES[car.id]?.weight || .14
@@ -47,6 +48,9 @@ export class Traffic {
     const cruise = this.rng.range(8.4,15.2)
     Object.assign(car,{ ...where, police,cruise,stun:0,waiting:0,retire:0,cool:0,think:0,back:0 })
     car.speed = police ? 16 : cruise
+    // Sports cars and sedans share one set of handling, and so do SUVs and pickups.
+    this.made = (this.made ?? 0)+1
+    if (!police) car.look = id ? this.made%3===0 ? 6 : 1 : this.made%2 ? 5 : 0
     car.vx = Math.sin(car.a)*car.speed
     car.vz = -Math.cos(car.a)*car.speed
     this.cars.push(car)
@@ -162,7 +166,8 @@ export class Traffic {
     return true
   }
   chase(game,car,dt,range) {
-    const p = game.player, foot = p.id<0 && !!game.crowd
+    const p = curbside(game.player), foot = p.id<0 && !!game.crowd
+    if (p!==game.player) range = Math.sqrt(dist2(car,p))
     if ((car.think-=dt)<=0) {
       car.think = .16
       car.direct = seeStreet(game.island,car,p,range)
@@ -312,7 +317,8 @@ export class Traffic {
     a.vz += nz*force*1.32*ratio
     b.vx -= nx*force*1.32*(1-ratio)
     b.vz -= nz*force*1.32*(1-ratio)
-    if (a===game.player) {
+    // A traffic car that clips you while you are on foot is a shove, not a crash you caused.
+    if (a===game.player && a.id>=0) {
       a.spinOut+=clamp((nx*Math.cos(a.a)+nz*Math.sin(a.a))*lever*force*.066,-2,2)
       game.crash(force*ratio*1.53,hit,b.police && !b.calm ? 'patrol' : b.wreck ? 'wreck' : 'traffic')
       if (force>5 && b.police) game.offense = game.time
@@ -361,6 +367,7 @@ export class Traffic {
       game.arsenal?.holster()
       game.arsenal?.refill()
       game.travel(roadSpawn(p.x,p.z,p.a),'Busted  /  Back on the road')
+      game.job?.fail('Busted')
     } else if (game.heat===0) {
       game.notice('Pursuit escaped')
       police?.standDown(game)

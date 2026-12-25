@@ -1,224 +1,279 @@
 import * as T from 'three'
-import { noise, reflections } from './art.js'
+import { noise } from './art.js'
+import { Clouds } from './clouds.js'
 import { mesh } from './geometry.js'
-import { END, WEST, SEA, shore } from './island.js'
+import { CASCADES, sheer, shared } from './light.js'
 import { clamp, mix, random, smooth, TAU } from './math.js'
+import { lightWater, sea } from './water.js'
 
-const skyFragment = `
-uniform float time, night, rain, dusk;
-uniform sampler2D tex;
-uniform vec3 sunDir, haze;
-varying vec3 ray;
-float cloud(vec2 p) {
-  float f = 0.;
-  mat2 m = mat2(1.86, .79, -.79, 1.86);
-  float k = .54;
-  for(int i=0;i<6;i++) {
-    f += texture2D(tex,p/256.).r*k;
-    k *= .5;
-    p = m*p;
-  }
-  return f;
+// The look of the sky by the sun's height: overhead, halfway up, at the horizon and around the sun.
+// `sun` and `power` are the light on the ground, `cloud` the light on the clouds. `lift` opens the camera up after dark.
+const looks = [
+  {at:-.30,top:[.0034,.0066,.022],mid:[.0092,.0142,.038],low:[.047,.037,.060],glow:[0,0,0],sun:[.36,.50,.86],power:.30,cloud:[.085,.10,.17],lift:2.5},
+  {at:-.12,top:[.014,.025,.092],mid:[.060,.050,.150],low:[.34,.14,.17],glow:[.42,.13,.08],sun:[.40,.42,.62],power:.07,cloud:[.34,.12,.15],lift:2.0},
+  {at:.035,top:[.050,.088,.29],mid:[.32,.21,.36],low:[1.05,.43,.25],glow:[2.1,.74,.23],sun:[1,.42,.15],power:2.5,cloud:[2.2,.80,.38],lift:1.24},
+  {at:.19,top:[.050,.130,.42],mid:[.27,.35,.60],low:[1.02,.68,.47],glow:[1.7,.94,.40],sun:[1,.64,.33],power:4.1,cloud:[2.7,1.75,1.05],lift:1.02},
+  {at:.55,top:[.026,.118,.46],mid:[.105,.34,.80],low:[.46,.70,.90],glow:[.66,.56,.42],sun:[1,.90,.76],power:5.0,cloud:[3.1,2.9,2.6],lift:.90}
+]
+const storm = {top:[.17,.21,.27],mid:[.24,.29,.35],low:[.36,.41,.46]}
+const keys = ['top','mid','low','glow','sun','cloud']
+function lookAt(height) {
+  let i = 1
+  while (i<looks.length-1 && height>looks[i].at) i++
+  const a = looks[i-1], b = looks[i], k = smooth(0,1,clamp((height-a.at)/(b.at-a.at)))
+  const out = {power:mix(a.power,b.power,k),lift:mix(a.lift,b.lift,k)}
+  for (const key of keys) out[key] = a[key].map((v,n)=>mix(v,b[key][n],k))
+  return out
 }
-void main() {
-  vec3 dir = normalize(ray);
-  float y = max(dir.y,0.);
-  float l = max(0.,dot(dir, sunDir));
-  float m = max(0.,dot(dir, vec3(-sunDir.x, -sunDir.y, sunDir.z)));
-  vec3 top = mix(vec3(.105,.53,.92), vec3(.4,.27,.62), dusk);
-  top = mix(top, vec3(.023,.047,.135), night);
-  vec3 band = mix(vec3(.37,.777,.993), vec3(1.,.52,.42), dusk);
-  band = mix(band, vec3(.097,.156,.30), night);
-  vec3 sky = mix(haze, band, smoothstep(.0,.22,y));
-  sky = mix(sky,top, smoothstep(.055,.73,y));
-  sky += (vec3(.95,.48,.17)*dusk+.20)*(pow(l,7.)*.6+pow(l,92.)*.5)*(1.-night);
-  sky = mix(sky,mix(vec3(.43,.55,.66),vec3(.08,.135,.22), night),rain*.76);
-  if(night>.1){
-    vec2 stars = floor((dir.xz/(y+.45))*594.);
-    float star = step(.9965,texture2D(tex,(stars+.5)/256.).g);
-    sky += (star*.64*smoothstep(.08,.32,y)+pow(m,250.)*.38+smoothstep(.99965,.9998,m))*night;
-  }
-  sky = mix(sky, vec3(1.,.993,.86),smoothstep(.9973,.9998,l)*(1.-night));
-  if (dir.y>.014){
-    vec2 p = dir.xz/(y+.085)*3.3 + vec2(43.+time*.027,18.5+time*.004);
-    float a = cloud(p);
-    float t = smoothstep(.494-rain*.20,.684-rain*.106, a);
-    float lighting = clamp((a - cloud(p+sunDir.xz*.34))*2.65+.58,0.,1.);
-    vec3 light = mix(vec3(1.,1.,.99), vec3(1.,.83,.63),dusk);
-    vec3 shade = mix(vec3(.68,.81,.94), vec3(.825,.445,.5),dusk);
-    vec3 c = mix(shade,light,lighting+.22);
-    c = mix(c,vec3(.152,.195,.295)*(.59+lighting*.61),night*.97);
-    c *= 1.-rain*.41;
-    sky = mix(sky,c, t*smoothstep(.016,.135,y)*.975);
-  }
-  gl_FragColor = vec4(sky,1.);
-}`
 
-const waterFragment = `
-uniform float time, night, rain, dusk;
-uniform sampler2D tex;
-uniform vec3 sunDir, haze;
-varying vec3 pos;
-varying float depth;
-varying float swell;
+const skyVertex = `varying vec3 ray;
 void main(){
-  vec3 view = normalize(cameraPosition - pos);
-  float dist = distance(cameraPosition,pos);
-  vec2 p = pos.xz;
-  vec2 n = texture2D(tex, (p*vec2(1.95,.68)+time*1.3)/256.).rg;
-  vec2 n2 = texture2D(tex,(p*vec2(3.18,9.81)-time*2.)/256.).rg;
-  float ripples = n.r*.4 + n2.g*.18 + texture2D(tex,(p*vec2(.58,.31)+time*.28)/256.).b*.42;
-  vec3 normal = normalize(vec3((ripples-.49)*.37 + swell*.32, 1., (n.g+n2.r-1.)*.15));
-  float shine = max(0.,dot(normal, normalize(sunDir+view)));
-  float fresnel = pow(1.-max(0.,dot(normal, view)),3.);
-  vec3 base = mix(vec3(.20,.884,.80), vec3(.01,.68,.81),smoothstep(-1.,27.,depth));
-  base = mix(base,vec3(.045,.429,.69), smoothstep(21.,150.,depth));
-  base += (ripples-.47)*.27;
-  vec3 reflection = mix(vec3(.50,.91,1.), vec3(1.,.62,.445),dusk);
-  base = mix(base, reflection, fresnel*.46);
-  base *= 1.-.43*dusk-.77*night-.21*rain;
-  base += vec3(1.,.97,.78)*(pow(shine,245.)*.8+pow(shine,1100.))*(1.-rain)*(1.-night);
-  base += vec3(1.,.97,.86)*smoothstep(.75,.91,ripples)*.75*(1.-night);
-  float shore = depth + swell * 6. + sin(p.y*.26+time)*.38;
-  float foam = 1.-smoothstep(-.1,1.7,shore + (n2.r-.5)*1.9);
-  foam += smoothstep(.8,1.,sin(depth*.96+p.y*.125+time*1.65)+ripples*.41)*smoothstep(.43,.83,n.g)*(1.-smoothstep(3.,17.,depth));
-  base = mix(base,vec3(.974,1.,.985)* (1.-night*.55),clamp(foam*.88,0.,1.));
-  float fog = smoothstep(38.,635.-rain*290.,dist);
-  gl_FragColor = vec4(mix(base,haze,fog),1.);
+  ray = position;
+  gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
+  gl_Position.z = gl_Position.w;
+}`
+const skyFragment = `
+#include <common>
+#include <city_clouds>
+uniform float night, rain, flash, plain;
+uniform vec3 disc, moonDir;
+varying vec3 ray;
+float star3(vec3 p) { return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453); }
+void main() {
+  vec3 d = normalize(ray);
+  vec3 c = cityAir(d);
+  if (night>.02 && d.y>0.) {
+    vec3 p = d*210., id = floor(p), f = fract(p)-.5;
+    float h = star3(id);
+    float s = smoothstep(.992,1.,h)*smoothstep(.34,.02,length(f-(vec3(star3(id+3.),star3(id+7.),star3(id+11.))-.5)*.5));
+    c += mix(vec3(.55,.7,1.),vec3(1.,.82,.6),star3(id+5.))*s*night*night*.9*smoothstep(.02,.3,d.y)*(1.-rain);
+    float m = dot(d,moonDir);
+    c += vec3(.62,.72,.95)*night*(1.-rain*.9)*(smoothstep(.99984,.99990,m)*(1.3-.5*texture2D(cityNoise,d.xz*2.6).g)+pow(max(m,0.),900.)*.10+pow(max(m,0.),60.)*.022);
+  }
+  if (plain<.5) c += disc*smoothstep(.99980,.99993,dot(d,citySunDir))*smoothstep(-.012,.012,d.y);
+  vec4 k = cityCloudSoft(d);
+  c = c*(1.-k.a)+k.rgb*(1.+flash*3.);
+  c += flash*vec3(.35,.4,.55);
+  gl_FragColor = vec4(c,0.);
 }`
 
-function sea(uniforms) {
-  const positions = [], depth = [], indices = []
-  const offsets = [-9, -5, -3, -1, 0, 1, 2, 3, 4, 5, 7, 9, 11, 14, 17, 21, 25, 30, 35, 42, 49, 58, 70, 85, 100, 140, 190, 280, 520, 1300]
-  function strip(n, at) {
-    for (let j = 0; j <= n; j++) {
-      const origin = positions.length / 3
-      for (let i = 0; i < offsets.length; i++) {
-        const [x, z] = at(j, offsets[i])
-        positions.push(x, SEA, z)
-        depth.push(offsets[i])
-        if (i && j) {
-          const k = origin + i, l = k - offsets.length
-          indices.push(k-1,k,l,l,l-1,k-1)
-        }
-      }
-    }
-  }
-  strip(END + 80, (j, r) => {
-    const z = j * 2 - END - 80
-    return [shore(z) + r,z]
-  })
-  strip(END / 3 + 20, (j, r) => [WEST - 18 - r, j * 6 - END - 60])
-  for (const side of [-1,1]) strip(240,(j,r) => [6 * j + WEST - 96,side * (END + 20 + r)])
-  const geometry = new T.BufferGeometry()
-  geometry.setAttribute('position', new T.Float32BufferAttribute(positions, 3))
-  geometry.setAttribute('distanceToCoast', new T.Float32BufferAttribute(depth, 1))
-  geometry.setIndex(indices)
-  const mat = new T.ShaderMaterial({
-    side: T.DoubleSide, uniforms,
-    vertexShader: `
-    uniform float time, rain;
-    attribute float distanceToCoast;
-    varying vec3 pos;
-    varying float swell;
-    varying float depth;
-    void main(){
-      pos = position;
-      depth = distanceToCoast;
-      swell = sin(depth*.94+pos.z*.13+time*1.65)*.155 + sin(depth*1.76-pos.z*.22+time*2.1)*.066;
-      pos.y += swell*(1.+rain)*(.56+.66*smoothstep(1.,20.,depth));
-      gl_Position = projectionMatrix*viewMatrix*vec4(pos,1.);
-    }`, fragmentShader: waterFragment
-  })
-  return new T.Mesh(geometry, mat)
+function depthMap(size) {
+  const depthTexture = new T.DepthTexture(size,size,T.UnsignedIntType)
+  // The graphics card compares and blends four neighbors in every read.
+  depthTexture.compareFunction = T.LessEqualCompare
+  depthTexture.minFilter = depthTexture.magFilter = T.LinearFilter
+  return new T.WebGLRenderTarget(size,size,{format:T.RedFormat,minFilter:T.NearestFilter,magFilter:T.NearestFilter,depthTexture})
 }
+// Half the width of each shadow box in meters, and how many frames pass between redraws.
+const boxes = [[13,1],[46,2],[185,4]]
+const DISTANCE = 260, DEPTH = 520
+const right = new T.Vector3(), up = new T.Vector3(), aim = new T.Vector3(), middle = new T.Vector3(), forward = new T.Vector3()
+
+// Evenly spread directions for measuring how much light the sky sends from each side.
+const rays = Array.from({length:96},(_,i)=>{
+  const y = 1-(i+.5)/48, r = Math.sqrt(1-y*y), a = i*2.399963
+  return new T.Vector3(Math.cos(a)*r,y,Math.sin(a)*r)
+})
+const basis = rays.map(d=>{
+  const list = new Array(9)
+  T.SphericalHarmonics3.getBasisAt(d,list)
+  return list
+})
 
 export class Sky {
-  constructor(scene, camera) {
+  constructor(scene,camera) {
     this.scene = scene
     this.camera = camera
-    scene.fog = new T.FogExp2(0xb8e3f2, .00265)
-    this.sun = new T.DirectionalLight(0xfff4d5, 2.3)
-    this.ambient = new T.HemisphereLight(0xfffeff, 0xffdbbd, 1.8)
-    scene.add(this.sun, this.ambient, this.sun.target)
-    this.sun.castShadow = true
-    Object.assign(this.sun.shadow.camera, { left:-43, right:43, top:43, bottom:-43, near:2, far:310 })
-    this.sun.shadow.mapSize.set(2048, 2048)
-    this.sun.shadow.bias = -.00022
-    this.sun.shadow.normalBias = .032
-    this.sun.shadow.radius = 2.35
-    this.uniforms = {
-      time: { value: 0 }, rain: { value: 0 }, night: { value: 0 }, dusk: { value: 0 },
-      haze: { value: new T.Color() }, sunDir: { value: new T.Vector3() }, tex: { value: noise() }
-    }
-    this.env = reflections()
-    const sky = new T.ShaderMaterial({ uniforms: this.uniforms,
-      side: T.BackSide, depthWrite: false,
-      vertexShader: `varying vec3 ray;
-        void main(){
-          ray = position;
-          gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.);
-          gl_Position.z = gl_Position.w;
-        }`, fragmentShader: skyFragment })
-    this.dome = mesh(scene, new T.SphereGeometry(1200, 32, 16), sky, false, false)
+    scene.fog = new T.FogExp2(0xb8e3f2,.002)
+    // The first light is the sun or moon. The others only add wider shadow maps to it and shine no light.
+    this.suns = boxes.map((_,i)=>{
+      const light = new T.DirectionalLight(i ? 0x000000 : 0xffffff,i ? 0 : 1)
+      light.shadow.autoUpdate = false
+      light.layers.enableAll()
+      scene.add(light,light.target)
+      return light
+    })
+    this.sun = this.suns[0]
+    this.ambient = new T.LightProbe()
+    this.ambient.layers.enableAll()
+    scene.add(this.ambient)
+    this.direction = new T.Vector3(0,1,0)
+    this.uniforms = {night:{value:0},rain:{value:0},flash:{value:0},plain:{value:0},disc:{value:new T.Vector3()},moonDir:{value:new T.Vector3()}}
+    shared.cityNoise.value = noise()
+    this.clouds = new Clouds()
+    this.look = {light:new T.Vector3(),tint:new T.Vector3(),wind:new T.Vector3(),cover:.4,dark:0}
+    const material = new T.ShaderMaterial({uniforms:this.uniforms,side:T.BackSide,depthWrite:false,vertexShader:skyVertex,fragmentShader:skyFragment})
+    this.dome = mesh(scene,new T.SphereGeometry(1200,48,24),material,false,false)
     this.dome.frustumCulled = false
     this.dome.renderOrder = 4
-    scene.add(sea(this.uniforms))
+    this.dome.layers.enable(1)
+    this.water = sea()
+    scene.add(this.water)
+    this.exposure = 1
+    this.beam = 0
+    this.turn = 0
+    this.setShadows(2048,CASCADES)
     this.makeRain()
+  }
+  setShadows(size,count) {
+    if (this.shadowSize===size && this.cascades===count) return
+    this.shadowSize = size
+    this.cascades = size ? count : 0
+    this.suns.forEach((light,i)=>{
+      const {shadow} = light, on = i<this.cascades
+      if (shadow.map) {
+        shadow.map.depthTexture.dispose()
+        shadow.map.dispose()
+        shadow.map = null
+      }
+      light.visible = !i || on
+      light.castShadow = on
+      if (on) {
+        const reach = boxes[i][0]
+        shadow.mapSize.set(size,size)
+        shadow.map = depthMap(size)
+        Object.assign(shadow.camera,{left:-reach,right:reach,top:reach,bottom:-reach,near:1,far:DEPTH})
+        shadow.camera.updateProjectionMatrix()
+        shadow.needsUpdate = true
+      }
+      shared[`citySunDepth${i}`].value = on ? shadow.map.depthTexture : null
+      shared.citySunTexel.value.setComponent(i,on ? boxes[i][0]*2/size : 1)
+    })
+    shared.citySunTexel.value.w = size||1
+    this.turn = 0
   }
   makeRain() {
     const rng = random(387543)
-    const rain = new Float32Array(1700 * 6)
-    for (let i = 0; i < rain.length; i += 6) {
-      rain[i] = rng.range(-27, 27)
-      rain[i+1] = rng.range(-14, 20)
-      rain[i+2] = rng.range(-27, 27)
-      rain[i+3] = rain[i] + .12
-      rain[i+4] = rain[i+1] + .74
-      rain[i+5] = rain[i+2] + .04
+    const rain = new Float32Array(1700*6)
+    for (let i=0;i<rain.length;i+=6) {
+      rain[i] = rng.range(-27,27)
+      rain[i+1] = rng.range(-14,20)
+      rain[i+2] = rng.range(-27,27)
+      rain[i+3] = rain[i]+.12
+      rain[i+4] = rain[i+1]+.74
+      rain[i+5] = rain[i+2]+.04
     }
     const geo = new T.BufferGeometry()
-    geo.setAttribute('position', new T.BufferAttribute(rain, 3))
-    this.drops = new T.LineSegments(geo, new T.LineBasicMaterial({ color: 0xc8e9ff, transparent:true, depthWrite:false }))
+    geo.setAttribute('position',new T.BufferAttribute(rain,3))
+    this.drops = new T.LineSegments(geo,sheer(new T.LineBasicMaterial({color:0xc8e9ff,transparent:true,depthWrite:false,fog:false})))
+    this.drops.frustumCulled = false
     this.scene.add(this.drops)
   }
-  update(game, dt) {
-    const { hour, rain, time, player } = game
-    const altitude = Math.sin((hour - 6) / 24 * TAU)
-    const night = 1 - smooth(-.26, .12, altitude)
-    const dusk = (1 - smooth(.08,.51,Math.abs(altitude))) * (1 - night)
-    const sun = this.sun
-    const dir = this.uniforms.sunDir.value.set(-Math.cos((hour - 6) / 24 * TAU), altitude, .49 * altitude - .21 * dusk).normalize()
-    this.dome.position.copy(this.camera.position)
-    for (const [key, value] of Object.entries({ rain, time, dusk, night })) this.uniforms[key].value = value
-    const haze = this.uniforms.haze.value
-    haze.setRGB(.79 + dusk * .21 - night * .67, .91 - dusk * .24 - night * .72, .962 - dusk * .42 - night * .635)
-    haze.lerp(new T.Color().setRGB(.59-night*.43,.68-night*.48,.745-night*.48), rain)
-    this.scene.fog.color.copy(haze).convertSRGBToLinear()
-    this.scene.fog.density = .0028 + .0026 * rain + night * .00072
-    const x = Math.round(player.x * 2) / 2, z = Math.round(player.z * 2) / 2
-    sun.target.position.set(x,0,z)
-    sun.position.set(x + dir.x*115, Math.max(28, Math.abs(dir.y)*115), z + dir.z*115)
-    sun.color.setRGB(1 - .63*night, .897 - dusk*.46 - night*.36, .725 - dusk*.51 + night*.27)
-    sun.intensity = (2.45 - .42*dusk - night*1.87) * (1 - .83*rain)
-    this.ambient.intensity = (1.89 - .37*dusk - 1.25*night) * (1 - rain*.06)
-    this.ambient.color.setRGB(.84 - night*.49, .938 - night*.49 - dusk*.18, 1 - dusk*.10)
-    this.ambient.groundColor.setRGB(.94 - night*.65, .78 - night*.50, .66 - night*.20)
-    if (game.lightning > 0) this.ambient.intensity += game.lightning * 4
-    this.night = night
-    this.dusk = dusk
-    this.drops.visible = rain > .03
-    if (this.drops.visible) {
-      this.drops.position.copy(this.camera.position)
-      this.drops.material.opacity = rain*.36
-      const attr = this.drops.geometry.attributes.position
-      const count = Math.min(attr.count,this.drops.geometry.drawRange.count)
-      for (let i = 1; i < count*3; i += 6) {
-        attr.array[i] -= 23 * dt
-        if (attr.array[i] < -14) attr.array[i] += 34
-        attr.array[i+3] = attr.array[i] + .74
-      }
-      attr.needsUpdate = true
+  update(game,dt) {
+    const {hour,rain,time} = game
+    const turn = (hour-6)/24*TAU, altitude = Math.sin(turn)
+    this.night = 1-smooth(-.26,.12,altitude)
+    this.dusk = (1-smooth(.08,.51,Math.abs(altitude)))*(1-this.night)
+    const {night,dusk} = this, u = this.uniforms
+    const sun = shared.citySunDir.value.set(-Math.cos(turn),altitude,.49*altitude-.21*dusk).normalize()
+    const moon = u.moonDir.value.set(-sun.x,Math.abs(sun.y)+.05,sun.z).normalize()
+    const look = lookAt(altitude), day = clamp(look.power/5), gray = rain*(.12+.88*day)
+    // Rain drains the color out of the sky and hides the sun.
+    const storms = .06+.94*day*day
+    for (const key of ['top','mid','low']) {
+      const v = shared[key==='top' ? 'cityTop' : key==='mid' ? 'cityMid' : 'cityLow'].value
+      v.fromArray(look[key]).lerp(aim.fromArray(storm[key]).multiplyScalar(storms),rain*.88)
     }
+    shared.cityGlow.value.fromArray(look.glow).multiplyScalar(1-rain*.94)
+    shared.cityHaze.value.set(.00145+.0016*rain+.0006*dusk+.0004*night,.011-.007*rain)
+    shared.cityState.value.y = rain
+    shared.cityState.value.z = time
+    // The sun hands over to the moon while both are at their dimmest.
+    const byMoon = altitude<-.1
+    this.direction.copy(byMoon ? moon : sun)
+    this.direction.y = Math.max(this.direction.y,.075)
+    this.direction.normalize()
+    const handover = byMoon ? smooth(.1,.24,-altitude) : smooth(-.09,.03,altitude)
+    const power = look.power*handover*(1-.9*rain)
+    this.sun.color.setRGB(...look.sun)
+    this.sun.intensity = power
+    this.uniforms.disc.value.fromArray(look.sun).multiplyScalar(smooth(-.04,.02,altitude)*(1-rain)*mix(34,90,day))
+    u.night.value = night
+    u.rain.value = rain
+    u.flash.value = game.lightning>0 ? game.lightning : 0
+    this.exposure = look.lift*(1+gray*.32)
+    // How strongly light streams past roofs and trees. A low sun shows it best.
+    this.beam = byMoon ? 0 : (1-rain)*handover*mix(.42,.10,smooth(.1,.6,altitude))
+    shared.cityShade.value.set(.55*day*(1-rain),time*.0007,time*.0003)
+    this.measure(power,game.lightning>0 ? game.lightning : 0)
+    this.dome.position.copy(this.camera.position)
+    lightWater(this.water.material,this,1+.7*rain)
+    const c = this.look
+    c.light.copy(altitude<-.16 ? moon : sun)
+    c.tint.fromArray(look.cloud).multiplyScalar(1-.78*rain)
+    c.wind.set(time*16,time*.0016,time*5)
+    c.cover = mix(.36,.84,rain)
+    c.dark = rain
+    this.jump ||= this.hour===undefined || Math.abs(hour-this.hour)>.09 || Math.abs(rain-this.rain)>.2
+    this.hour = hour
+    this.rain = rain
+    this.step = (this.step||0)+dt
+    this.rainfall(rain,dt)
+  }
+  // Light from the whole sky and what the ground sends back up, as nine numbers per color.
+  measure(power,flash) {
+    const {ambient,direction} = this, sh = ambient.sh.coefficients
+    const [top,mid,low,glow,sun] = ['cityTop','cityMid','cityLow','cityGlow','citySunDir'].map(key=>shared[key].value)
+    for (const v of sh) v.set(0,0,0)
+    const share = 4*Math.PI/rays.length, {color} = this.sun, veil = this.rain||0
+    const add = (n,r,g,b)=>{ for (let k=0;k<9;k++) { sh[k].x += r*basis[n][k]*share; sh[k].y += g*basis[n][k]*share; sh[k].z += b*basis[n][k]*share } }
+    const sky = [0,0,0], cloud = this.look.tint
+    rays.forEach((d,n)=>{
+      if (d.y<=0) return
+      const a = smooth(0,.26,d.y), b = smooth(.08,.82,d.y), s = Math.max(0,d.dot(sun)), flat = 1-smooth(0,.42,d.y)
+      const near = s**3.5*.2*flat+s**14*.3, white = .13*(1-veil)
+      const c = ['x','y','z'].map(k=>(mix(mix(low[k],mid[k],a),top[k],b)+glow[k]*near)*(1-white)+cloud[k]*.42*white+flash*.9)
+      for (let k=0;k<3;k++) sky[k] += c[k]*d.y*share
+      add(n,...c)
+    })
+    // Pale streets and sand bounce warm light onto walls and faces.
+    const lit = Math.max(0,direction.y)*power
+    const back = [[.36,color.r],[.33,color.g],[.28,color.b]].map(([albedo,c],k)=>albedo*(sky[k]+lit*c*.62)/Math.PI)
+    rays.forEach((d,n)=>{ if (d.y<=0) add(n,...back) })
+    this.skylight = sky
+  }
+  // Puts the shadow boxes in front of the camera, snapped to whole texels so that still shadows never shimmer.
+  shade(camera) {
+    camera.getWorldDirection(forward).setY(0).normalize()
+    const {direction} = this
+    right.set(0,1,0).cross(direction).normalize()
+    up.crossVectors(direction,right)
+    for (let i=0;i<this.cascades;i++) {
+      const light = this.suns[i], {shadow} = light, [reach,every] = boxes[i]
+      if (this.turn%every!==(every>1 ? i%every : 0) && this.turn>4) continue
+      const texel = reach*2/this.shadowSize
+      middle.setFromMatrixPosition(camera.matrixWorld).addScaledVector(forward,reach*.74)
+      middle.y = Math.min(middle.y,6)
+      const x = Math.round(middle.dot(right)/texel)*texel, y = Math.round(middle.dot(up)/texel)*texel, z = middle.dot(direction)
+      light.target.position.set(0,0,0).addScaledVector(right,x).addScaledVector(up,y).addScaledVector(direction,z)
+      light.position.copy(light.target.position).addScaledVector(direction,DISTANCE)
+      light.updateMatrixWorld()
+      light.target.updateMatrixWorld()
+      shadow.updateMatrices(light)
+      shadow.needsUpdate = true
+      const m = shared.citySunMatrix.value[i].copy(shadow.matrix)
+      m.elements[14] -= (texel*.8+.012)/DEPTH
+    }
+    this.turn++
+  }
+  paint(renderer) {
+    this.clouds.update(renderer,this.look,this.step||0,this.jump)
+    this.jump = false
+    this.step = 0
+  }
+  rainfall(rain,dt) {
+    this.drops.visible = rain>.03
+    if (!this.drops.visible) return
+    this.drops.position.copy(this.camera.position)
+    this.drops.material.opacity = rain*.3
+    this.drops.material.color.setRGB(.55,.68,.8).multiplyScalar(.05+.95*clamp(1-this.night)**2)
+    const attr = this.drops.geometry.attributes.position
+    const count = Math.min(attr.count,this.drops.geometry.drawRange.count)
+    for (let i=1;i<count*3;i+=6) {
+      attr.array[i] -= 23*dt
+      if (attr.array[i]<-14) attr.array[i] += 34
+      attr.array[i+3] = attr.array[i]+.74
+    }
+    attr.needsUpdate = true
   }
 }

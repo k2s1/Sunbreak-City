@@ -1,6 +1,8 @@
 import * as T from 'three'
 import { RIDES } from './drive.js'
+import { looks } from './bodies.js'
 import { DESTINATIONS, START } from './island.js'
+import { copied } from './light.js'
 import { dist2 } from './math.js'
 import { credit, manual, setup, welcome } from './launch.js'
 
@@ -10,21 +12,19 @@ const hours = [[8,'Morning'],[14.63,'Afternoon'],[17.62,'Sunset'],[22,'Night']]
 const weather = ['Auto','Clear','Rain']
 const next = (list,item)=>list[(list.indexOf(item)+1)%list.length]
 
-function photos(renderer,rides) {
+function photos(picture,rides) {
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(34,1.68,.01,25)
-  const sky = new T.HemisphereLight(0xffffff,0xb6d7ed,2.61)
-  const sun = new T.DirectionalLight(0xfff1dc,2.56)
+  const sky = new T.HemisphereLight(0xffffff,0xb6d7ed,1.5)
+  const sun = new T.DirectionalLight(0xfff1dc,3.6)
   sun.position.set(3,5,-3)
   scene.add(sky,sun)
-  const size = renderer.getSize(new T.Vector2())
-  renderer.setSize(420,250,false)
-  const urls=RIDES.map((ride,i)=>{
+  picture.follow(scene)
+  return RIDES.map((ride,i)=>{
     const group = new T.Group()
     scene.add(group)
     const add=(key)=>{
       const {geometry,material}=rides.bank.types.get(key)
-      const item = new T.Mesh(geometry,material.clone())
-      if (item.material.envMap) item.material.envMapIntensity=.96
+      const item = new T.Mesh(geometry,copied(material))
       group.add(item)
       return item
     }
@@ -34,19 +34,18 @@ function photos(renderer,rides) {
       if (name==='paint') part.material.color.setHex(ride.paint)
     }
     for (const dir of [-1,1]) for (const side of i>1 ? [0] : [-1,1]) {
-      add('wheel'+i).position.set((ride.width*.5-.083)*side,ride.wheel,ride.axle*.5*dir)
+      const wheel=add('wheel'+i)
+      wheel.position.set((looks[i]?.track??0)*side,ride.wheel,ride.axle*.5*dir)
+      if (side<0) wheel.rotation.y=Math.PI
     }
     if (i<2) camera.position.set(4.51,2.61,-3.39).multiplyScalar(i===1 ? 1.17:1.05)
     else camera.position.set(2.63,1.39,-1.237)
     camera.lookAt(0,i===1?.968:i===0?.75:.578,0)
-    renderer.render(scene,camera)
-    const img=renderer.domElement.toDataURL()
+    const img=picture.shot(scene,camera,420,250)
     scene.remove(group)
     for (const item of group.children) item.material.dispose()
     return img
   })
-  renderer.setSize(size.x,size.y,false)
-  return urls
 }
 
 export class Menu {
@@ -136,11 +135,21 @@ export class Menu {
       this.changed()
       if (configuring) this.settings()
     } else if (code==='home') {
-      game.travel(START,'Ocean Drive')
-      this.hide()
+      if (game.job?.carrying) {
+        this.hide()
+        game.notice('Not with the money on board  /  Drive there yourself')
+      } else {
+        game.travel(START,'Ocean Drive')
+        this.hide()
+      }
     } else if (code==='travel') {
-      game.travel(this.chosen,this.chosen.name)
-      this.hide()
+      if (game.job?.carrying) {
+        this.hide()
+        game.notice('No fast travel with the money  /  Lose the police and drive')
+      } else {
+        game.travel(this.chosen,this.chosen.name)
+        this.hide()
+      }
     } else if (code==='mark') {
       game.waypoint=game.waypoint===this.chosen ? null : this.chosen
       this.hide()
@@ -236,9 +245,9 @@ export class Menu {
     this.hud.charts.drawFull(panel.querySelector('canvas'),game,chosen)
   }
 }
-export function createMenu(game,controls,hud,quality,renderer,rides,render,changed) {
+export function createMenu(game,controls,hud,quality,picture,rides,render,changed) {
   return new Menu(game,controls,hud,quality,()=>{
-    const pictures=photos(renderer,rides)
+    const pictures=photos(picture,rides)
     render(0)
     return pictures
   },changed)

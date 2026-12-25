@@ -15,7 +15,10 @@ import { Crowd } from './crowd.js'
 import { PeopleView } from './people.js'
 import { loadCast } from './cast.js'
 import castData from './assets/palma.bin'
-import { Arsenal } from './weapons.js'
+import { Arsenal, BOMB } from './weapons.js'
+import { Bank } from './bank.js'
+import { Heist } from './heist.js'
+import { route } from './route.js'
 import { Armory } from './armory.js'
 import { Effects } from './effects.js'
 import { Sound } from './audio.js'
@@ -25,6 +28,9 @@ import { createMenu } from './menu.js'
 import { Social } from './social.js'
 import { Portrait } from './portrait.js'
 import { Graphics, recommend } from './graphics.js'
+import { bake } from './bake.js'
+import { lamps } from './light.js'
+import { Picture } from './render.js'
 import { titleCamera } from './launch.js'
 
 const testing=new URLSearchParams(location.search).has('test')
@@ -45,8 +51,8 @@ async function loadFonts() {
 
 async function start() {
   const [models] = await Promise.all([loadCast(castData),loadFonts()])
-  const renderer = new T.WebGLRenderer({canvas:document.getElementById('scene'), antialias:true, alpha:true, powerPreference:'high-performance'})
-  renderer.shadowMap.type = T.PCFSoftShadowMap
+  const renderer = new T.WebGLRenderer({canvas:document.getElementById('scene'), antialias:false, alpha:true, depth:false, powerPreference:'high-performance'})
+  renderer.info.autoReset = false
   const saved=readOptions()
   const quality=new Graphics(recommend(navigator,renderer.capabilities.maxTextureSize),saved.graphics)
   const scene = new T.Scene(), camera = new T.PerspectiveCamera(53,1,.09,1600)
@@ -54,10 +60,14 @@ async function start() {
   game.traffic = new Traffic(game)
   game.crowd = new Crowd(game)
   const arsenal = game.arsenal = new Arsenal(game)
+  const bank = game.bank = new Bank(game)
+  const job = game.job = new Heist(game)
   const sky = new Sky(scene,camera), city = new City(scene,island)
+  const picture = new Picture(renderer,sky)
+  picture.follow(scene)
   const rides = new RideView(scene,sky)
   const people = new PeopleView(scene,models), effects = new Effects(scene,island)
-  const armory = new Armory(scene,camera,sky)
+  const armory = new Armory(scene,camera)
   const audio = new Sound()
   audio.enabled=saved.audio!==false
   game.effects = (...args)=>{
@@ -68,9 +78,9 @@ async function start() {
   const controls = new Controls(renderer.domElement,game,camera,action)
   if (saved.first===true) controls.setFirst(true,false)
   const social = new Social(game,controls,audio)
-  const portrait = new Portrait(people)
+  const portrait = new Portrait(people,picture)
   const hud = new Hud(document.getElementById('hud'),game,controls,new Charts(island),audio)
-  const menu = createMenu(game,controls,hud,quality,renderer,rides,frame,changed)
+  const menu = createMenu(game,controls,hud,quality,picture,rides,frame,changed)
   function changed(repaint=false) {
     if (!testing) {
       try {
@@ -86,13 +96,14 @@ async function start() {
     }
   }
   function detail() {
-    quality.apply(renderer,sky,city,people,rides)
+    quality.apply(renderer,sky,city,people,rides,picture)
     effects.quality=quality.profile
   }
   function resize(w=innerWidth||1440,h=innerHeight||900) {
     const [width,height]=quality.size(w,h,window.devicePixelRatio||1)
     quality.reset()
     renderer.setSize(width,height,false)
+    picture.resize(width,height)
     camera.clearViewOffset()
     camera.aspect=w/h
     camera.updateProjectionMatrix()
@@ -119,6 +130,7 @@ async function start() {
       if (!social.open(Number(code.split(':')[1]))) game.notice('Walk or stop near someone to talk')
       return
     }
+    if (code==='KeyE' && job.use()) return
     if (code==='KeyE' && social.open()) return
     const ready=arsenal.armed && game.player.id<0
     if (code.startsWith('Digit')) {
@@ -126,6 +138,8 @@ async function start() {
       if (n>0 && n<6) game.change(n-1)
       else arsenal.select((n+4)%10)
     }
+    if (code==='Minus') arsenal.select(BOMB)
+    if (code==='KeyK') arsenal.detonate()
     if (code==='KeyZ') arsenal.toggle()
     if (code==='KeyQ' || code==='KeyE') {
       const step=code==='KeyE'?1:-1
@@ -148,23 +162,36 @@ async function start() {
     }
     if (code==='KeyJ' || code==='Space' && game.player.id<0) game.jump()
     // Browsers only hand over the mouse in response to a key or a click.
-    if (/^(Digit|Key[ZQEFX]$)/.test(code)) controls.capture()
+    if (/^(Digit|Minus|Key[ZQEFX]$)/.test(code)) controls.capture()
   }
   let previous = performance.now(), acc = 0
+  function paint() {
+    lamps.end(camera.position.x,camera.position.y,camera.position.z)
+    sky.paint(renderer)
+    picture.look(scene,game.player,!picture.seen)
+    picture.draw(scene,camera,{pond:game.rain>.04,time:game.time})
+  }
   function frame(dt) {
+    renderer.info.reset()
     if (!menu.started) {
       titleCamera(camera,game.player,hud.w,hud.h)
       sky.update({...game,hour:17.39},0)
+      lamps.begin()
       city.update(game,sky)
       rides.update(game,sky)
       people.update(game)
-      renderer.render(scene,camera)
+      paint()
       return
     }
     if (controls.talking) {
       social.update(dt)
-      if (rides.cockpit.root.visible) rides.update(game,sky)
-      armory.update(game,controls,dt)
+      if (portrait.chat!==social.chat) {
+        lamps.begin()
+        city.update(game,sky)
+        rides.update(game,sky)
+        armory.update(game,controls,dt)
+        lamps.end(game.player.x,game.player.y,game.player.z)
+      }
       portrait.render(renderer,scene,social,sky,hud.w,hud.h)
       audio.update(game,document.hidden,true)
       return
@@ -179,12 +206,13 @@ async function start() {
     }
     controls.update(dt)
     sky.update(game,dt)
-    city.update(game,sky)
+    lamps.begin()
+    city.update(game,sky,controls.yaw)
     rides.update(game,sky,controls.firstPerson)
     people.update(game,null,controls.firstPerson || controls.inside)
     armory.update(game,controls,dt)
     effects.update(game,dt,{yaw:controls.yaw,camera,night:sky.night,firstPerson:controls.firstPerson,armory})
-    renderer.render(scene,camera)
+    paint()
     hud.draw()
     audio.update(game,controls.paused)
   }
@@ -200,12 +228,15 @@ async function start() {
     requestAnimationFrame(tick)
   }
   menu.show('title')
+  bake(renderer)
   detail()
   resize()
   // Weapons and effects stay hidden until they are used. Preparing their shaders now avoids a stutter at the first shot.
+  renderer.setRenderTarget(picture.main)
   renderer.compile(scene,camera)
+  renderer.setRenderTarget(null)
   document.getElementById('loading').remove()
-  if (testing) window.testDrive = {game,camera,controls,renderer,scene,frame,action,rides,people,effects,arsenal,armory,menu,hud,resize,audio,social,portrait,quality,sky,city}
+  if (testing) window.testDrive = {game,camera,controls,renderer,scene,frame,action,rides,people,effects,arsenal,armory,menu,hud,resize,audio,social,portrait,quality,sky,city,picture,bank,job,route}
   else requestAnimationFrame(tick)
 }
 start().catch(e=>{document.body.textContent=e.message;console.error(e)})

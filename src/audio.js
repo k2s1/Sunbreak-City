@@ -251,6 +251,31 @@ export class Sound {
         this.tone('sine',835,840,.24,.069,.063)
         break
       case 'jump': this.tone('noise',580,1900,.21,.22);break
+      case 'throw': this.tone('noise',900,2400,.14,.18);break
+      case 'stick':
+        this.click(0,2100,.25)
+        this.tone('sine',220,90,.09,.3)
+        break
+      case 'trigger':
+        this.click(0,2600,.22)
+        this.click(.09,2600,.22)
+        break
+      case 'radio':
+        this.tone('sine',980,1240,.05,.12)
+        this.tone('sine',1240,980,.06,.1,.06)
+        break
+      case 'cash': this.tone('noise',3200,1400,.12,.2);break
+      case 'vault': {
+        this.tone('noise',700,90,1.6,.9)
+        this.tone('sine',64,30,1.2,.8)
+        // The alarm bell keeps ringing for a while.
+        for (let i=0;i<6;i++) this.tone('triangle',1560,1520,.16,.22,.5+i*.42)
+        break
+      }
+      case 'passed':
+        for (const [i,hz] of [660,880,990,1320].entries()) this.tone('sine',hz,hz,.21,.16,i*.11)
+        break
+      case 'failed': this.tone('sawtooth',220,110,.7,.25);break
       case 'splash': this.tone('noise',6000,320,.86,.65);break
       case 'thunder': this.tone('noise',181,58,2.6,1.6,.18);break
       case 'swap': this.tone('triangle',424,824,.21,.15);break

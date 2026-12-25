@@ -8,7 +8,7 @@ To play offline, open **Sunbreak City.html** in a current desktop browser with W
 
 The title screen shows a **Quick guide**. Open **Full guide** for driving, walking, swimming, weapon and camera controls. **Game settings** lets you choose graphics, camera, time, weather and sound before you play. The world and audio wait for **Play game** or **Enter** on the title screen. Press **P** in game to revisit settings and the guide. The credit under the logo and in these menus opens @k2sbhai on X in a new tab. It is the only link that leaves the game.
 
-You start in a Corsa GT on Ocean Drive beside Palma Beach. There are no required missions. The cast consists of fictional adults built in Blender. The outfits and hairstyles draw on the beach references, but no photos are stored in the game.
+You start in a Corsa GT on Ocean Drive beside Palma Beach. A marker on the promenade a short walk away starts **the job**: Harbor Trust, the bank on Sunrise Boulevard, can be robbed with sticky bombs. Everything else is free roaming. The cast consists of fictional adults built in Blender. The outfits and hairstyles draw on the beach references, but no photos are stored in the game.
 
 ## Graphics and camera
 
@@ -21,6 +21,8 @@ You start in a Corsa GT on Ocean Drive beside Palma Beach. There are no required
 | High | Up to 2.51 megapixels, longer detail range, 12 nearby full models | 2048 × 2048 |
 
 The settings also change foliage, rain density and how far away cars and people are drawn. They do not change the size of the island or the simulation.
+
+The picture is built from several passes. Skylight shading fills corners, under cars and inside doorways. Cars and glass reflect the street around them, and wet streets in the rain mirror the lamps and signs. Sun shafts stream past roofs and palms, bright lights have a soft glow, and the sky, sea, sand, buildings, lamps and vehicles use baked detail shaders so they hold up close. Low, Medium and High scale these passes along with resolution, shadows and viewing distance.
 
 Choose **First person (FPP)** in settings, press **G** or click the eye icon while playing. Look out from the driver's seat, over the handlebars, or from eye level when walking and swimming. Drag to look around. On foot, the direction you look determines where W takes you. In a vehicle the view recenters after you let go. For continuous mouse look, press **L** in first person; **L** or **Escape** releases the pointer. If your browser blocks mouse lock, use drag instead.
 
@@ -38,7 +40,7 @@ The browser remembers your graphics mode, first-person preference and sound sett
 
 ## Weapons
 
-All five weapons are ready from the start. Press a number key or click a weapon at the bottom of the screen to draw it. Press the same key again, or **Z**, to put it away.
+All six weapons are ready from the start. Press a number key or **–** or click a weapon at the bottom of the screen to draw it. Press **Z** to put it away.
 
 | Key | Weapon | Magazine | Works from a ride |
 | --- | --- | --- | --- |
@@ -47,11 +49,14 @@ All five weapons are ready from the start. Press a number key or click a weapon 
 | 8 | Breaker 12 shotgun | 7 | No |
 | 9 | Tradewind rifle | 30 | No |
 | 0 | Sunburst bazooka | 1 | No |
+| – | Barnacle sticky bomb | 5 | Yes |
 
 - Click to fire and hold the button for automatic fire. Right-click to aim, which steadies the shot and zooms in. The crosshair turns coral over a person or a vehicle. Weapons reload on their own when empty, and spare ammunition never runs out.
 - **On foot** the game takes the mouse so you can turn freely. **Escape** gives it back and **L** or a click takes it again. If your browser blocks this, the crosshair follows the cursor and the view turns when you move it near the edge of the window.
 - **In a ride** you can use the pistol and SMG while you drive. In third person the crosshair follows the cursor. Choosing a bigger weapon at low speed gets you out of the ride first.
 - Launch the bazooka with a vehicle in the crosshair and the rocket bends toward it. Explosions throw people and vehicles, smash street furniture and can set off a chain. Walls protect whoever is behind them. Your own ride can blow up too; press **V** for a new one.
+- **Sticky bombs** fly in an arc that lands where the crosshair points, as long as it is within reach. A bomb sticks to whatever it hits: walls, the floor, a car, even the vault door. A bomb stuck to a moving car rides along with it. Up to six can be out at once.
+- Press **K** to set every bomb off. They go off in a quick ripple, and a blast sets off any other bomb close to it. Bombs blink red faster as the ripple reaches them. Explosions kick up fire, smoke and debris, and their reach goes through open space but not through walls.
 - Gunfire sends people running and brings the police. They chase and arrest you but do not shoot back. An arrest takes longer while you keep shooting. There is no blood.
 - Weapons stay away while you swim. Put yours away to talk to someone.
 
@@ -65,6 +70,18 @@ Officers walk the main streets in pairs, and two of them keep watch wherever you
 - When the bar is full you are busted. You return to the road with your weapons put away and full magazines.
 - Light blue dots on the radar are officers who are after you on foot.
 
+## The job: Harbor Trust
+
+A gold marker stands on the sidewalk by Ocean Drive, a short walk from where you start. Walk into it and press **E** to hear what Marlow wants. The job can be started at any time and does not block free roaming.
+
+1. **Go to the bank.** Drive to Harbor Trust on Sunrise Boulevard, downtown. The radar and the arrow above the screen point the way. Pull over near the columns and walk in.
+2. **Crack the vault.** Staff put their hands up as soon as you walk in armed; they never run or get hurt here. Bring out the sticky bombs with **–**, throw one onto the round vault door at the back of the lobby with a click, step back and press **K**.
+3. **Fill the bag.** The vault holds cash carts, a pallet of crates and gold bars, $285,500 in all. Stand at a stack and **hold E**. The bar on the prompt and the TAKE counter at the top left show how much is in the bag. The police answer the alarm about twelve seconds after the blast, so keep moving.
+4. **Get out and lose the police.** When the bag is full, leave the bank and get into a ride. You get three stars. Sprint to break free if an officer grabs you, and stay out of sight until the stars go grey.
+5. **Deliver the money.** Drive to Riptide Pier, leave the car and run out along the pier to the marked spot. Fast travel is turned off while you carry the bag. Stand still on the marker to hand it over.
+
+When it works, **JOB PASSED** shows the take, your time and your best time, and the money is added to your cash. If you are busted on the way, the job fails. For a few seconds after a failure, pressing **E** starts over at the bank with your ride at the curb. After that, the marker by Ocean Drive offers the job again.
+
 ## Controls
 
 | Input | Action |
@@ -73,12 +90,13 @@ Officers walk the main streets in pairs, and two of them keep watch wherever you
 | Shift | Boost or sprint |
 | Space | Handbrake or jump on foot |
 | J | Hop |
-| E or click Talk | Talk while on foot or stopped near someone |
+| E or click Talk | Talk while on foot or stopped near someone. Starts or retries the job at its markers, and holds down to fill the bag at a vault stack |
 | Enter / Escape in chat | Send a message / return to the game |
 | F or X | Exit at low speed or enter a nearby stopped vehicle |
 | V or click the speedometer | Vehicle picker |
 | 1 / 2 / 3 / 4 / 5 | Sports car / SUV / motorcycle / bicycle / scooter |
-| 6 / 7 / 8 / 9 / 0 | Pistol / SMG / shotgun / rifle / bazooka |
+| 6 / 7 / 8 / 9 / 0 / – | Pistol / SMG / shotgun / rifle / bazooka / sticky bombs |
+| K | Set off every sticky bomb in the world |
 | Z | Draw the last weapon or put it away |
 | Click or Enter with a weapon | Fire |
 | Right click with a weapon | Aim |
@@ -96,7 +114,7 @@ Officers walk the main streets in pairs, and two of them keep watch wherever you
 
 **Try a jump:** press M, choose **Crash Course**, then **Fast travel**. Hold W straight ahead. The first ramp launches the car over the crates toward a breakable barrier. Orange chevrons on the radar mark other ramps.
 
-**Explore on foot:** fast travel to **Laguna Pools**, press F, then walk forward into the water. Vehicles that sink wash back onto a road. The city is an outdoor playground; the buildings are exteriors, not explorable interiors.
+**Explore on foot:** fast travel to **Laguna Pools**, press F, then walk forward into the water. Vehicles that sink wash back onto a road. Most buildings are exteriors, but Harbor Trust on Sunrise Boulevard is a real place you can walk into: lobby, counters, staff and the vault at the back.
 
 The teal gauge tracks boost and the amber wrench tracks vehicle condition. Chained stunts and collisions earn chaos points. Stars bring police; avoid new collisions and open up distance to lose them. An arrest returns you to the road. The sandbox resets on reload.
 

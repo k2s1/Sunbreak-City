@@ -197,34 +197,37 @@ export class Hud {
     if (!nearby.length) return
     const first=nearby[0]
     const buddy=crowd.companion===first
-    const label=`Talk to ${nameOf(first)}`
-    g.font='800 18px Barlow'
-    const width=g.measureText(label).width+82
-    let x=(w-width)/2
-    let y=small ? h>680?h-244:h*.36 : h>550?h-116:h-57
-    if (controls.firstPerson) {
-      const right=w-(p.id<0?221:200)
-      if (!small || right-width>=168) {
-        x=Math.min(x,right-width)
-        y=h-74
-      } else {
-        x=w-width-21
-        y=h-(p.id<0?176:278)
+    // A job prompt sits in the same spot and E does the job first, so the talk pill gives way to it.
+    if (!game.job?.prompt) {
+      const label=`Talk to ${nameOf(first)}`
+      g.font='800 18px Barlow'
+      const width=g.measureText(label).width+82
+      let x=(w-width)/2
+      let y=small ? h>680?h-244:h*.36 : h>550?h-116:h-57
+      if (controls.firstPerson) {
+        const right=w-(p.id<0?221:200)
+        if (!small || right-width>=168) {
+          x=Math.min(x,right-width)
+          y=h-74
+        } else {
+          x=w-width-21
+          y=h-(p.id<0?176:278)
+        }
       }
+      const hover=controls.hover==='KeyE'
+      rounded(g,x-2,y-2,width+4,48,14,'#071728bf')
+      rounded(g,x,y,width,44,12,hover?'#adfff1':mint)
+      rounded(g,x+10,y+9,26,26,6,navy)
+      text(g,'E',x+23,y+23,'800 16px Barlow',white,'center')
+      text(g,label,x+46,y+22,'800 18px Barlow',navy)
+      text(g,'›',x+width-17,y+20,'800 26px Barlow',navy,'center')
+      if (buddy) {
+        shade(g)
+        text(g,'WALKING TOGETHER',w/2,y-15,'800 14px Barlow',white,'center')
+        shade(g,0)
+      }
+      hit('KeyE',label,x-2,y-2,width+4,48)
     }
-    const hover=controls.hover==='KeyE'
-    rounded(g,x-2,y-2,width+4,48,14,'#071728bf')
-    rounded(g,x,y,width,44,12,hover?'#adfff1':mint)
-    rounded(g,x+10,y+9,26,26,6,navy)
-    text(g,'E',x+23,y+23,'800 16px Barlow',white,'center')
-    text(g,label,x+46,y+22,'800 18px Barlow',navy)
-    text(g,'›',x+width-17,y+20,'800 26px Barlow',navy,'center')
-    if (buddy) {
-      shade(g)
-      text(g,'WALKING TOGETHER',w/2,y-15,'800 14px Barlow',white,'center')
-      shade(g,0)
-    }
-    hit('KeyE',label,x-2,y-2,width+4,48)
     for (const person of nearby) {
       if (!project(person,(person.mode==='rest'?.61:1.94)*person.scale)) continue
       const {x,y}=point, code='Talk:'+person.serial
@@ -238,7 +241,85 @@ export class Hud {
       hit(code,`Talk to ${nameOf(person)}`,x-22,y-33,44,size+31)
     }
   }
+  // The current job: what to do, what Marlow says, how much is in the bag, and how it ended.
+  job(g,w,h,small,wide,y,hit) {
+    const {game,controls}=this, {job}=game
+    if (!job) return
+    const pad=small?21:32
+    shade(g)
+    if (job.goal) {
+      // Words between asterisks stand out in amber.
+      const parts=job.goal.split('*')
+      g.font='800 17px Barlow'
+      const widths=parts.map(part=>g.measureText(part).width)
+      let x=w/2-widths.reduce((a,b)=>a+b,0)/2
+      for (const [i,part] of parts.entries()) {
+        text(g,part,x,y+34,'800 17px Barlow',i%2 ? amber : white)
+        x+=widths[i]
+      }
+      if (job.hint) {
+        const [key,label]=job.hint
+        g.font='800 13px Barlow'
+        const kw=Math.max(26,g.measureText(key).width+14), lw=(g.font='600 14px Barlow',g.measureText(label).width)
+        const x0=w/2-(kw+8+lw)/2
+        rounded(g,x0,y+48,kw,24,7,mint)
+        text(g,key,x0+kw/2,y+60,'800 13px Barlow',navy,'center')
+        text(g,label,x0+kw+8,y+60,'600 14px Barlow',white)
+      }
+    }
+    if (job.line && game.time-job.line.at<6.5) {
+      const age=game.time-job.line.at
+      g.globalAlpha=clamp(age<6 ? 1 : (6.5-age)*2)
+      g.font='600 15px Barlow'
+      const said=job.line.text, width=Math.min(w-60,Math.max(260,g.measureText(said).width+34))
+      rounded(g,w/2-width/2,h-176,width,58,12,'#071728d9')
+      text(g,'MARLOW',w/2-width/2+17,h-158,'italic 900 13px Barlow',amber)
+      text(g,said,w/2,h-140,'600 15px Barlow',white,'center')
+      g.globalAlpha=1
+    }
+    if (job.active && job.take>0) {
+      const x=pad+3, top=y+86
+      text(g,'TAKE',x,top-2,'italic 900 14px Barlow','#7ddc7d')
+      text(g,'$ '+Math.round(job.take).toLocaleString('en-US'),x+47,top-3,'italic 800 24px Condensed')
+    }
+    if (job.prompt) {
+      const {label,part}=job.prompt
+      g.font='800 15px Barlow'
+      const width=Math.max(230,g.measureText(label).width+96)
+      const x=w/2-width/2, yy=h-114
+      rounded(g,x,yy,width,44,12,'#071728bf')
+      rounded(g,x+2,yy+2,width-4,40,11,controls.hover==='KeyE' ? '#adfff1' : mint)
+      rounded(g,x+10,yy+9,26,26,6,navy)
+      text(g,'E',x+23,yy+23,'800 16px Barlow',white,'center')
+      text(g,label,x+46,yy+23,'800 15px Barlow',navy)
+      if (part!=null) {
+        rounded(g,x+46,yy+33,width-58,4,2,'#0c1d3055')
+        if (part>0) rounded(g,x+46,yy+33,(width-58)*clamp(part),4,2,navy)
+      }
+      hit('KeyE',label,x,yy,width,44)
+    }
+    const {result}=job
+    if (result && game.time-result.at<(result.passed ? 9 : 16)) {
+      const age=game.time-result.at, fade=clamp(age*2)
+      g.globalAlpha=fade*.82
+      g.fillStyle='#040a15'
+      g.fillRect(0,0,w,h)
+      g.globalAlpha=fade
+      text(g,result.passed ? 'JOB PASSED' : 'JOB FAILED',w/2,h*.38,`italic 900 ${small?52:84}px Condensed`,result.passed ? '#7ddc7d' : '#ff6359','center')
+      if (result.passed) {
+        text(g,'$ '+result.take.toLocaleString('en-US'),w/2,h*.38+62,'italic 800 42px Condensed',amber,'center')
+        const m=Math.floor(result.time/60), sec=String(Math.floor(result.time%60)).padStart(2,'0')
+        text(g,`${m}:${sec}   ·   best $ ${job.best.toLocaleString('en-US')}`,w/2,h*.38+98,'800 16px Barlow',white,'center')
+      } else {
+        text(g,result.reason,w/2,h*.38+52,'800 21px Barlow',white,'center')
+        text(g,'E  ·  try again from the bank',w/2,h*.38+86,'600 16px Barlow',amber,'center')
+      }
+      g.globalAlpha=1
+    }
+    shade(g,0)
+  }
   draw() {
+
     const {g,game,controls,ratio,scale,weapons}=this, {arsenal}=game
     const p=game.player
     const w=this.w/scale,h=this.h/scale,wide=w>=1010,small=w<730
@@ -339,18 +420,19 @@ export class Hud {
         w/2,y+112,'800 14px Barlow',white,'center')
     }
     const waypointY=small ? y+((lesson || initial) && h>698?165:120) : wide ? y : y+68
-    if (game.waypoint) {
-      const d=Math.sqrt(dist2(p,game.waypoint))
+    if (game.target) {
+      const d=Math.sqrt(dist2(p,game.target))
       const ty=waypointY
       rounded(g,w/2-66,ty-19,132,38,19,panel)
       g.save()
       g.translate(w/2-42,ty)
-      g.rotate(heading(game.waypoint.x-p.x,game.waypoint.z-p.z)-controls.yaw)
+      g.rotate(heading(game.target.x-p.x,game.target.z-p.z)-controls.yaw)
       icon(g,'nav',0,0,16,amber,true)
       g.restore()
       text(g,d>1000?`${(d/1000).toFixed(2)} km`:`${Math.round(d)} m`,w/2+9,ty,'800 16px Barlow',white,'center')
     }
-    if (this.toast && game.time-this.toast.at<2.35) {
+    this.job(g,w,h,small,wide,y,hit)
+    if (this.toast && this.toast.label && game.time-this.toast.at<2.35) {
       const {label,points,at}=this.toast
       const elapsed=game.time-at
       const ty=Math.max(small?h*.28:h*.157,game.waypoint?waypointY+54:0)-clamp(elapsed*7)*8

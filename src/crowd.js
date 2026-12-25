@@ -1,5 +1,5 @@
 import * as T from 'three'
-import { angle, clamp, damp, dist2, heading, random, smooth, TAU } from './math.js'
+import { angle, clamp, damp, dist2, heading, mix, random, smooth, TAU } from './math.js'
 import { END, WEST, avenueAt, contact, crossAt, onRoad, roadX, shore } from './island.js'
 import { hull, STEP } from './drive.js'
 import { reachOut, takeAim } from './hold.js'
@@ -25,7 +25,7 @@ export function skeleton(person, time, joints = makeJoints()) {
   const pedaling = !!ride && bicycle
   const swim = person.swimming
   const pace = clamp(speed*.67), run = clamp((speed-1.6)/3)
-  const {dance=0,lean=0,gesture=0,hold,twist=0,strafe=0,flinch=0,halt=0,grab=0,surrender=0} = person
+  const {dance=0,lean=0,gesture=0,hold,twist=0,strafe=0,flinch=0,halt=0,grab=0,surrender=0,kneel=0} = person
   const backward = Math.abs(strafe)>1.92, phase = backward ? -cycle : cycle
   const step = Math.sin(phase)*pace
   const remaining = (person.waveUntil||0)-time
@@ -35,6 +35,7 @@ export function skeleton(person, time, joints = makeJoints()) {
   let hip = .914 + Math.abs(step)*(.043+.038*run)+hop - dance*(.051+.043*Math.cos(phase*2)) - flinch*.055
   let back = 0
   if (flinch) body -= flinch*.34
+  if (kneel) hip = mix(hip,.53,kneel)
   if (resting) hip = .152
   if (ride) {
     hip = bicycle ? 1.067 : .965
@@ -126,6 +127,10 @@ export function skeleton(person, time, joints = makeJoints()) {
       if (surrender) {
         joints[root+4].lerp(offset.set(sign*.42,hip+.585,-.02),surrender)
         joints[root+5].lerp(offset.set(sign*.395,hip+.825,-.055),surrender)
+      }
+      if (kneel) {
+        joints[root+1].lerp(offset.set(sign*.135,.085,-.05),kneel)
+        joints[root+2].lerp(offset.set(sign*.12,.07,.37),kneel)
       }
       if (flinch) {
         joints[root+4].lerp(offset.set(sign*.235,hip+.19,-.17),flinch)
@@ -292,7 +297,7 @@ export class Crowd {
   }
   contacts(p) {
     if (this.game.arsenal?.armed || this.police.active.length || !p.grounded || p.swimming || p.wet || (p.id>=0 && p.speed>1.2)) return []
-    const near = this.people.filter(person=>!person.swimming && !person.tumble && person.panic<=0 && !(person.flee>0) &&
+    const near = this.people.filter(person=>!person.clerk && !person.swimming && !person.tumble && person.panic<=0 && !(person.flee>0) &&
       person.recover<=0 && Math.abs(person.y-p.y)<1 && dist2(person,p)<15**2 && (!person.duty || person.duty.state==='beat'))
     const priority = person=>person===this.companion ? 0 : dist2(p,person)
     return near.sort((a,b)=>priority(a)-priority(b))
@@ -367,6 +372,8 @@ export class Crowd {
     const rng = this.rng
     // Officers hold their ground and come after the player instead.
     if (person.swimming || person.duty) return
+    // Nobody runs in the bank. They put their hands up where they are.
+    if (person.clerk) return void (person.fright = Math.max(person.fright||0,seconds))
     if (!(person.flee>0)) {
       person.delay = person.flinch ? 0 : rng.range(.05,.48)
       person.pace = rng.range(4.5,6.1)

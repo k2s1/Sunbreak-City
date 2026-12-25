@@ -1,4 +1,5 @@
 import { clamp, mix, mod, random, smooth, TAU } from './math.js'
+import { raise } from './bank.js'
 
 export const BLOCK = 144, AVENUE = 120, COLS = 10, ROWS = 16
 export const END = BLOCK * ROWS, WEST = -COLS * AVENUE
@@ -85,6 +86,12 @@ class Neighborhood {
     }
     return item
   }
+  remove(item) {
+    for (const cell of this.cells.values()) {
+      const at = cell.indexOf(item)
+      if (at >= 0) cell.splice(at, 1)
+    }
+  }
   near(x, z, radius, result = []) {
     const stamp = ++this.stamp
     result.length = 0
@@ -143,6 +150,8 @@ export class Island {
     this.pools = []
     this.ramps = []
     this.yards = []
+    // Ceilings and lintels: boxes that start above the ground. They stop bullets and the camera, never people.
+    this.overhead = []
     this.rng = random(1792495)
     this.revision = 0
     for (let j = -ROWS; j < ROWS; j++) {
@@ -150,6 +159,7 @@ export class Island {
       this.coast(j)
     }
     this.pier()
+    raise(this)
   }
   add(kind, x, z, a = 0, s = 1, tint = 0xffffff, y = .08) {
     const obj = { kind, x, z, a, s, tint, y, broken: false }

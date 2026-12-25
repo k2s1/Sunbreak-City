@@ -1,75 +1,18 @@
 import * as T from 'three'
 import { COLORS, END, PIER, WHEEL, shore } from './island.js'
-import { frond, softDot } from './art.js'
+import { flare } from './art.js'
 import { Instances, mesh, pose, Shape } from './geometry.js'
-import { random, TAU } from './math.js'
+import { copied, lamps, sheer } from './light.js'
+import { mix, random, smooth, TAU } from './math.js'
+import { plants } from './plants.js'
+import { POND, reflected } from './render.js'
 
 const white = 0xfff9e9, iron = 0x384353, wood = 0xb6703f, coral = 0xff5845
-const sides = [-1,1], rng = random(73104)
-
-function palms(bank, solid) {
-  const trunk = new Shape(), leaves = new Shape(), far = new Shape()
-  const stem = t => [.83*t*t,8.65*t,.47*Math.sin(t*Math.PI)]
-  for (let i=0;i<23;i++) {
-    const t = i/23, a = stem(t), b = stem(t+1/23)
-    const r = .162 + .145*(1-t)**3 + .077*t**9
-    trunk.rod(i%3===1 ? 0x996447 : 0xad7452,a,b,r,r*.89,8)
-    trunk.rod(0x634033,a,stem(t+.006),r+.005,r+.007,8)
-  }
-  far.rod(0x83503a,stem(0),stem(1),.285,.156,6)
-  for (let i=0; i<8;i++) {
-    const a = i*TAU/8
-    trunk.oval(i%2?0x708530:0x846023,.83+.32*Math.sin(a),8.41+rng()*.32,.3*Math.cos(a),.38,.51,.37,0,0,0,6)
-  }
-  for (let i=0;i<19;i++) {
-    const a = i*2.4
-    const sx = Math.sin(a), sz = Math.cos(a)
-    const length = i<12 ? rng.range(3.5,4.83) : rng.range(1.87,3.16)
-    const strength = i<7 ? rng.range(.19,.49) : i<13 ? rng.range(.67,.95) : rng.range(1.33,1.72)
-    const curl = rng.range(.58,.88)
-    const leaf = (t, s) => {
-      const y = 8.6 + (t*strength - t*t*curl)*length - Math.abs(s)*.42*t
-      return [.83+sx*t*length-s*sz,y,sz*t*length+s*sx]
-    }
-    for (let j=0; j<5; j++) {
-      const t = j/5, u = (j+1)/5
-      for (const side of sides) {
-        const w = side * length * .222
-        const v = (side + 1)/2
-        leaves.face(i<6 ? 0xbee1b1 : 0xffffff,leaf(t,0),leaf(u,0),leaf(u,w),leaf(t,w),
-          [t,.5,u,.5,u,v,t,v])
-      }
-    }
-    if (i<14) {
-      const c = rng.pick([0x599438,0x7eae45,0x418649])
-      far.face(c,leaf(0,0),leaf(.5,-.42),leaf(1,0),leaf(.5,.42))
-    }
-  }
-  bank.define('palm',trunk,solid)
-  bank.define('fronds',leaves,new T.MeshLambertMaterial({
-    map:frond(),side:T.DoubleSide,alphaTest:.34, vertexColors:true, shadowSide:T.DoubleSide, emissive:0x0b1b04
-  }))
-  const double = solid.clone()
-  double.side = T.DoubleSide
-  bank.define('palmFar',far,double,false)
-  const tree = new Shape(), distant = new Shape()
-  tree.rod(0x684b35,[0,0,0],[0,3.34,0],.43,.2)
-  distant.rod(0x62442f,[0,0,0],[0,3.75,0],.4,.24,5)
-  for (let i=0;i<7;i++) {
-    const a=i*2.4, r = rng.range(1,2.4)
-    const x=Math.cos(a)*r,z=Math.sin(a)*r, y=rng.range(3.1,5.8)
-    tree.rod(0x78563f,[0,1.5,0],[x,y,z],.17,.056)
-    tree.oval(rng.pick([0x5c9d44,0x43814a,0x77ad45]),x,y,z,4,3,4,0,a,0,7)
-  }
-  tree.oval(0x70a94d,0,6,0,5,4,5)
-  distant.oval(0x518845,0,4.25,0,7,6,7,0,0,0,6)
-  bank.define('tree',tree,solid)
-  bank.define('treeFar',distant,solid,false)
-}
+const sides = [-1,1], rng = random(73104), shine = new T.Color()
 
 export function defineProps(bank, solid) {
   const tint = new Set(), extra = new Set()
-  const double = solid.clone()
+  const double = copied(solid)
   double.side = T.DoubleSide
   const define = (key, main, detail) => {
     bank.define(key,main,double)
@@ -79,7 +22,7 @@ export function defineProps(bank, solid) {
       bank.define(key+'Detail',detail,solid)
     }
   }
-  palms(bank,solid)
+  plants(bank,solid)
   const parasol = new Shape(), shade = new Shape().cyl(wood,0,1.17,0,.048,2.31,.03)
   for (let i=0; i<14; i++) {
     const a=i*TAU/14, b=(i+1)*TAU/14
@@ -170,12 +113,12 @@ export function defineProps(bank, solid) {
   define('rock',new Shape().add(new T.DodecahedronGeometry(.86),0x9a918d,pose(0,.3,0,.5,.2,.3,1,1.3,1)))
   const light = new Shape().cyl(iron,0,3.16,0,.096,6.32,.063).cyl(iron,0,.54,0,.16,1.08,.136)
     .rod(iron,[0,6.12,0],[.58,6.8,0],.067).rod(iron,[.58,6.8,0],[1.85,6.8,0],.066)
-    .oval(iron,1.99,6.79,0,.94,.24,.45).oval(white,1.99,6.71,0,.826,.16,.36)
+    .oval(iron,1.99,6.79,0,.94,.24,.45)
   define('light',light)
-  const signal = new Shape().cyl(iron,0,2.77,0,.095,5.55,.072).box(iron,2.4,5.39,0,5,.124,.136)
+  const signal = new Shape().finish(.4,.5).cyl(iron,0,2.77,0,.095,5.55,.072).box(iron,2.4,5.39,0,5,.124,.136)
   for (const s of [2.11,4.63]) {
-    signal.box(0xe6ad35,s,5.34,0,.55,1.36,.39)
-    signal.box(0x303145,s,5.34,.195,.46,1.25,.04)
+    signal.finish(0,.5).box(0xd9a02c,s,5.34,0,.5,1.36,.3).box(0x14171b,s,5.34,.155,.62,1.5,.03)
+    for (const y of [5.82,5.42,5.03]) signal.cyl(0x0a0c0e,s,y,.2,.17,.1,.17,12,Math.PI/2).box(0x14171b,s,y+.17,.29,.36,.03,.26)
   }
   define('signal',signal)
   const tower = new Shape().cyl(white,0,8,0,3.35,16,2.21,16).cyl(iron,0,16,0,3.55,.6,3.55,16)
@@ -223,19 +166,55 @@ function wheel(scene,solid) {
   }
   mesh(turning,rim,solid)
   const lights = mesh(turning,bulbs,new T.MeshBasicMaterial({vertexColors:true}),false,false)
-  return (time,night,near) => {
+  base.traverse(reflected)
+  return (time,night,near,dim) => {
     base.visible = near
     if (!near) return
     lights.visible = night > .1
+    lights.material.color.setScalar(6*night*dim)
     turning.rotation.z = time*.082
     gondolas.forEach(g=>{g.rotation.z=-turning.rotation.z})
   }
 }
 
+const spot = (x,y)=>{
+  const s = Math.sin(x*127.1+y*311.7)*43758.5453
+  return s-Math.floor(s)
+}
+function swell(x,y) {
+  const i = Math.floor(x), j = Math.floor(y), u = smooth(0,1,x-i), v = smooth(0,1,y-j)
+  return mix(mix(spot(i,j),spot(i+1,j),u),mix(spot(i,j+1),spot(i+1,j+1),u),v)
+}
+// A wooded island on the horizon, with sharp ridges and bare rock where it gets steep.
+function hills(s,x,z) {
+  const long = rng.range(150,235), deep = rng.range(70,110), tall = rng.range(62,128), seed = rng()*90, n = 46, m = 22
+  const height = (u,v)=>{
+    let sum = 0, share = .5, size = 1.9
+    for (let k=0;k<5;k++) {
+      sum += share*(1-Math.abs(swell(u*size*long/deep+seed,v*size+seed*.3)*2-1))**1.4
+      size *= 2.07
+      share *= .5
+    }
+    const edge = 1-smooth(.12,1,Math.hypot(u,v)*(.86+.3*swell(u*3+seed,v*3)))
+    return tall*edge*(.18+1.05*sum)-5*(1-edge)
+  }
+  const rows = Array.from({length:m+1},(_,j)=>Array.from({length:n+1},(_,i)=>{
+    const u = i/n*2-1, v = j/m*2-1
+    return [x-v*deep,height(u,v),z-u*long]
+  }))
+  const green = new T.Color(0x4c6b34), moss = new T.Color(0x71803f), rock = new T.Color(0x8d8070), sand = new T.Color(0xc9b48c), c = new T.Color()
+  for (let j=1;j<=m;j++) for (let i=1;i<=n;i++) {
+    const [a,b,d,e] = [rows[j-1][i-1],rows[j-1][i],rows[j][i],rows[j][i-1]], y = (a[1]+b[1]+d[1]+e[1])/4
+    if (y<-3) continue
+    const steep = (Math.max(a[1],b[1],d[1],e[1])-Math.min(a[1],b[1],d[1],e[1]))/9, tone = swell(i*.7+seed,j*.7)
+    c.copy(green).lerp(moss,tone).lerp(rock,smooth(.95,1.7,steep+tone*.4)).lerp(sand,1-smooth(1,5,y))
+    s.face(c.clone(),a,b,d,e)
+  }
+}
 export class Attractions {
   constructor(scene,solid) {
     this.wheel = wheel(scene,solid)
-    const world = new Shape()
+    const world = new Shape(), land = new Shape().finish(0,.95)
     for (let z=-END;z<=END;z+=69) {
       const x = shore(z)+rng.range(51,165), len = rng.range(5,11)
       world.cyl(white,x,.06,z,len*.46,1.18,len*.58,10,0,0,0)
@@ -243,43 +222,45 @@ export class Attractions {
       world.face(rng.pick(COLORS),[x,len*1.61,z],[x,.87,z],[x-.6*len,.89,z])
       world.face(white,[x+.21,len*1.24,z],[x+.54*len,1,z],[x+.21,1,z])
     }
-    for (let z=-END-100;z<END+200;z+=480) {
-      const x = rng.range(348,456)
-      for (let n=0;n<9;n++) {
-        const h = rng.range(24,112)
-        world.oval(0x52807d,x+rng.range(-52,70),-h*.35,z+rng.range(-90,90),rng.range(104,220),h*1.77,rng.range(80,163),.24,0,.4,8)
-      }
-    }
-    const double = solid.clone()
+    for (let z=-END-100;z<END+200;z+=480) hills(land,rng.range(400,500),z)
+    const double = copied(solid)
     double.side = T.DoubleSide
     mesh(scene,world,double,false)
-    this.bank = new Instances(scene)
+    reflected(mesh(scene,land.smooth(-1),solid,false,false))
+    this.bank = new Instances(scene,POND)
     const bird = new Shape().face(0xffffff,[0,0,0],[.55,.23,.14],[.42,.18,-.06])
       .face(white,[.55,.23,.14],[.91,-.068,.26],[.42,.18,-.06])
     this.bank.define('wing',bird,double,false)
-    this.bank.define('green',new Shape().box(0x33ffd0,0,0,0,.29,.275,.14),new T.MeshBasicMaterial({vertexColors:true}),false)
-    this.bank.define('red',new Shape().box(0xff4326,0,0,0,.29,.275,.14),new T.MeshBasicMaterial({vertexColors:true}),false)
-    this.bank.define('glow',new T.PlaneGeometry(1,1),new T.MeshBasicMaterial({map:softDot(),transparent:true,
-      depthWrite:false,blending:T.AdditiveBlending,opacity:.71,side:T.DoubleSide}),false)
-    this.bank.define('lightPool',new T.PlaneGeometry(10,11),new T.MeshBasicMaterial({map:softDot(),transparent:true,
-      depthWrite:false,blending:T.AdditiveBlending,opacity:.43}),false)
+    const lit = new T.MeshBasicMaterial({vertexColors:true})
+    this.bank.define('lens',new Shape().cyl(0xffffff,0,0,0,.145,.03,.145,12,Math.PI/2),lit,false,false)
+    this.bank.define('bulb',new Shape().oval(0xffffff,0,0,0,.76,.1,.32),lit,false,false)
+    const glow = sheer(new T.MeshBasicMaterial({map:flare(),transparent:true,depthWrite:false,blending:T.AdditiveBlending,side:T.DoubleSide}))
+    this.bank.define('glow',new T.PlaneGeometry(1,1),glow,false,false,2)
+    this.bank.define('pool',new T.PlaneGeometry(13,13),glow,false,false,2)
   }
-  update(game,night,lights) {
-    const { time,player } = game
+  update(game,sky,lights,turn) {
+    const { time,player } = game, {night} = sky, dim = 1/sky.exposure
     const bank = this.bank
     bank.begin()
-    this.wheel(time,night, Math.hypot(player.x-WHEEL.x,player.z-WHEEL.z)<564)
+    this.wheel(time,night,Math.hypot(player.x-WHEEL.x,player.z-WHEEL.z)<564,dim)
     for (const o of lights) {
+      const cos = Math.cos(o.a), sin = Math.sin(o.a)
       if (o.kind === 'signal') {
         const green = game.greenLight(o.x,o.z)
-        for (const d of [2.11,4.63]) {
-          const x = o.x+Math.cos(o.a)*d, z = o.z+Math.cos(o.a)*.28
-          bank.put(green?'green':'red',pose(x,green?5.03:5.82,z))
+        // All three lenses are always there. Only one is lit.
+        for (const d of [2.11,4.63]) for (const [y,on,r,g,b] of [[5.82,!green,1,.05,.02],[5.42,false,1,.5,.05],[5.03,green,.04,1,.42]]) {
+          const power = (on ? 5.5 : .05)*dim, x = o.x+cos*d, z = o.z+cos*.26
+          bank.put('lens',pose(x,y,z),shine.setRGB(r*power,g*power,b*power))
+          if (on && night>.1) bank.put('glow',pose(x,y,z+cos*.06,0,turn,0,1.7),shine.multiplyScalar(.10*night))
         }
-      } else if (night>.07) {
-        const x=o.x+2*Math.cos(o.a), z=o.z+2*Math.sin(o.a)
-        bank.put('lightPool',pose(x,.039,z,-Math.PI/2),0xffb968)
-        bank.put('glow',pose(x,6.61,z,0,-player.a,0,2.3),0xffda94)
+      } else if (night>.03) {
+        const x = o.x+2*cos, z = o.z+2*sin, away = Math.hypot(x-player.x,z-player.z)
+        bank.put('bulb',pose(x,6.70,z,0,-o.a),shine.setRGB(1,.80,.52).multiplyScalar(13*night*dim))
+        bank.put('glow',pose(x,6.62,z,0,turn,0,3.4),shine.setRGB(1,.72,.40).multiplyScalar(.62*night*dim))
+        if (away<96) lamps.add(x,6.62,z,20,19*night,14.2*night,8.6*night,-.05,.62)
+        // Too many lamps to light for real, so the far ones only leave a warm patch on the road.
+        const far = smooth(44,80,away)
+        if (far>0) bank.put('pool',pose(x,.05,z,-Math.PI/2),shine.setRGB(1,.68,.36).multiplyScalar(.30*far*night*dim))
       }
     }
     if (player.x>-140) for (let i=0;i<12;i++) {
